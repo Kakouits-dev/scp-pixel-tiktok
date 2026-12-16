@@ -41,6 +41,19 @@ def _actor_state_vol(ac, k):
 
 film.actor_state = _actor_state_vol
 
+_camera = film.camera
+
+
+def _camera_borne(plan, k, t, cast, shot_seed, mode=None):
+    """Garde le cadre dans le décor, même quand l'effet « tremble » pousse la caméra au bord (vol très haut)."""
+    x0, y0, z = _camera(plan, k, t, cast, shot_seed, mode)
+    x0 = clamp(x0, 0.0, BW - W / z)
+    y0 = clamp(y0, 0.0, BH - H / z)
+    return x0, y0, z
+
+
+film.camera = _camera_borne
+
 
 def AA(*args, ailes=0, vol=0, battre=False, **kw):
     a = A(*args, **kw)
@@ -481,6 +494,7 @@ PLANS = [
 META = {
     "title": "Dans ce monde #7 : Mille Mercis",
     "file": "DansCeMonde-007-MilleMercis.mp4",
+    "rev": 2,
     "voice": "Orus",
     "musique": "mystere",
     "tiktok_title": "Dans ce monde, chaque merci te donne une plume 🪶",
