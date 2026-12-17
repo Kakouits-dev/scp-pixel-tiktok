@@ -1,9 +1,16 @@
-"""Dr Pixel - Episode 20: 'L'ourson du Site 24' (SCP-1048, Builder Bear).
+"""Dr Pixel - Épisode 20 : « L'ourson du Site 24 » (SCP-1048, Builder Bear). FORMAT v3 « horreur rétro ».
+MODÈLE DE RÉFÉRENCE du format v3 (voir GUIDE_DRPIXEL.md) : caméra HD, calque de textes, effets,
+transitions, bruitages déclenchés par les scènes, musique et ambiances décrites dans SOUND.
 SCP-1048 by trennerdios, SCP Wiki, CC BY-SA 3.0."""
 import math
 from PIL import Image, ImageDraw
 from lib import *
-from chars import doctor, portrait, limb
+from chars import portrait, limb
+import fx
+from fx import (doctor, caption, typewriter, ev, once, auto_blink, ground_shadow, heart, bell_float, snow_layers,
+                smoke, crop2, shake, crt, magnetic)
+
+FORMAT = "v3"
 
 FUR = (176, 116, 66)
 FUR_D = (128, 80, 44)
@@ -15,7 +22,7 @@ SNOW = (236, 242, 255)
 
 
 # ============================================================ characters
-def bear(t=0.0, pose='stand', blink=False, phase=None, look=0, paper=False):
+def bear_base(t=0.0, pose='stand', blink=False, phase=None, look=0, paper=False):
     """SCP-1048: a small teddy bear (33 cm). 22x26 canvas, feet bottom at y=25."""
     img = new(22, 27)
     d = ImageDraw.Draw(img)
@@ -123,21 +130,55 @@ def no_bear_sign():
     return outline(img)
 
 
-def snowflakes(img, t, seed, n=60, speed=14, area=(0, 0, W, H)):
-    d = DR(img)
-    r = rng(seed)
-    x0, y0, x1, y1 = area
-    for i in range(n):
-        fx, fy, sp = r.uniform(x0, x1), r.uniform(y0, y1), r.uniform(0.6, 1.4)
-        y = y0 + (fy - y0 + t * speed * sp) % (y1 - y0)
-        x = fx + math.sin(t * 1.3 + i) * 3
-        c = SNOW if i % 3 else (190, 200, 230)
-        d.point((x, y), fill=rgba(c))
-        if i % 7 == 0:
-            d.point((x + 1, y), fill=rgba(c))
+
+HEART = (255, 110, 140)
 
 
-# ============================================================ S1 SITE-24 IN THE SNOW
+def bear(t=0.0, pose='stand', blink=None, phase=None, look=0, paper=False, tilt=None):
+    """SCP-1048 with micro-expressions: automatic blink and a 1 px head tilt."""
+    if blink is None:
+        blink = auto_blink(t, 2.7, 0.9)
+    if tilt is None:
+        tilt = int(round(math.sin(t * 1.7) * 0.9))
+    spr = bear_base(t, pose, blink, phase, look, paper)
+    if tilt == 0:
+        return spr
+    a = np.array(spr)
+    a[:11] = np.roll(a[:11], tilt, axis=1)
+    return Image.fromarray(a)
+
+
+def wall_drawings(img, x, y):
+    """Children's crayon drawings pinned on a wall; the last one is scribbled over in red crayon."""
+    for i, (dx, dy) in enumerate(((0, 0), (26, 4), (10, 26))):
+        dr = drawing()
+        if i == 2:
+            d = ImageDraw.Draw(dr)
+            for k in range(6):
+                d.line([3 + k * 4, 3, 1 + k * 4, 20], fill=rgba((190, 40, 50)))
+            d.line([2, 12, 27, 10], fill=rgba((190, 40, 50)))
+        paste(img, dr, x + dx, y + dy)
+        ImageDraw.Draw(img).point((x + dx + 14, y + dy + 1), fill=rgba((200, 60, 60)))
+
+
+def scrap_bear(look=0):
+    """A copy made of rusty scrap, 5x the bear's size, backlit (warm rim light)."""
+    a = np.array(bear_base(0, 'stand', blink=False, look=look))
+    m = a[:, :, 3] > 0
+    r = rng(1048)
+    out = np.zeros_like(a)
+    for yy, xx in zip(*np.nonzero(m)):
+        c = [(52, 30, 24), (70, 40, 28), (40, 26, 22), (96, 52, 32)][r.randrange(4)]
+        out[yy, xx] = (*c, 255)
+    img = Image.fromarray(out)
+    d = ImageDraw.Draw(img)
+    for (x0, y0, x1, y1) in ((4, 13, 1, 10), (17, 15, 21, 12), (8, 20, 6, 24), (14, 1, 15, -1)):
+        d.line([x0, y0, x1, y1], fill=rgba((110, 110, 116)))
+    img = img.resize((img.width * 5, img.height * 5), Image.NEAREST)
+    return outline(img, rgba((255, 170, 90)))
+
+
+# ============================================================ S1 SITE-24 IN THE SNOW (wide shot, cut-in on the sign, door)
 class E1:
     dur = 6.4
 
@@ -196,6 +237,29 @@ class E1:
         bd.rectangle([22, 206, 24, 246], fill=rgba((80, 84, 96)))
         b.alpha_composite(no_bear_sign(), (12, 186))
         self.house = outline(b)
+        # thicker snow on the roof, window sills and the sign
+        lay = new(W, H)
+        d = ImageDraw.Draw(lay)
+        d.polygon([(32, 162), (100, 126), (168, 162), (100, 129)], fill=rgba(SNOW))
+        for (wx, wy) in self.windows:
+            d.rectangle([wx - 1, wy + 14, wx + 19, wy + 16], fill=rgba(SNOW))
+        d.rectangle([73, 145, 127, 146], fill=rgba(SNOW))
+        d.rounded_rectangle([11, 184, 33, 188], radius=2, fill=rgba(SNOW))
+        self.house.alpha_composite(outline(lay, rgba((150, 160, 200))))
+        self.house.alpha_composite(lay)
+
+    def door(self, img, k):
+        d = DR(img)
+        x0, x1, y0, y1 = 90, 110, 208, 246
+        if k > 0:
+            d.rectangle([x0, y0, x1, y1], fill=rgba((255, 226, 160)))
+            glow(img, 100, 228, 18 + 14 * k, (255, 220, 150), 0.3)
+            d.polygon([(x0, 246), (x1, 246), (x1 + 18 * k, 262), (x0 - 18 * k, 262)], fill=(255, 220, 150, int(110 * k)))
+        w = (x1 - x0) * (1 - k)
+        if w >= 1:
+            d.rectangle([x0, y0, x0 + w, y1], fill=rgba((90, 64, 50)))
+            d.line([x0 + w, y0, x0 + w, y1], fill=rgba(OUT[:3]))
+            d.point((x0 + w - 3, 228), fill=rgba((240, 200, 80)))
 
     def frame(self, t):
         img = self.sky.copy()
@@ -207,65 +271,80 @@ class E1:
                 d.point((x, y), fill=rgba((220, 224, 255)))
         img.alpha_composite(self.house)
         d = DR(img)
-        # warm windows, one flickers
+        # warm windows: flicker, glow, light pools on the snow
         for i, (wx, wy) in enumerate(self.windows):
-            on = not (i == 3 and int(t * 6) % 9 == 0)
-            col = (255, 214, 130) if on else (90, 70, 60)
-            d.rectangle([wx + 1, wy + 1, wx + 17, wy + 13], fill=rgba(col))
+            fl = 0.85 + 0.15 * math.sin(t * 9 + i * 2) * math.sin(t * 3.1 + i)
+            d.rectangle([wx + 1, wy + 1, wx + 17, wy + 13], fill=rgba(mix((150, 100, 60), (255, 214, 130), fl)))
             d.line([wx + 9, wy + 1, wx + 9, wy + 13], fill=rgba((90, 60, 50)))
             d.line([wx + 1, wy + 7, wx + 17, wy + 7], fill=rgba((90, 60, 50)))
-            if on:
-                glow(img, wx + 9, wy + 7, 14, (255, 200, 120), 0.12)
-        # a tiny round-eared silhouette appears in the top-left window, then hides
-        if 3.6 < t < 4.6:
-            pk = math.sin((t - 3.6) / 1.0 * math.pi)
-            sh = silhouette(bear(t, 'stand'), (60, 36, 28))
+            glow(img, wx + 9, wy + 7, 16, (255, 200, 120), 0.10 + 0.04 * fl)
+            if wy > 200:
+                d.polygon([(wx, 247), (wx + 18, 247), (wx + 24, 258), (wx - 6, 258)], fill=(255, 210, 140, int(60 * fl)))
+        # a round-eared silhouette peeks through the top-left window
+        if 3.0 < t < 4.2:
+            pk = math.sin((t - 3.0) / 1.2 * math.pi)
             lay = new(W, H)
-            paste(lay, sh, 48, 191 - 11 * pk)
-            win = lay.crop((51, 177, 68, 190))
-            img.alpha_composite(win, (51, 177))
-        # chimney smoke
-        for i in range(5):
-            u = (t * 0.25 + i / 5) % 1
-            d.ellipse([133 + math.sin(u * 6 + i) * 4 - 3 * u, 124 - u * 50, 139 + 6 * u + math.sin(u * 6 + i) * 4, 128 - u * 50 + 3],
-                      fill=rgba((200, 206, 226), int(120 * (1 - u))))
-        # doctor walks in, stops at the sign, then goes to the door
-        if t < 2.2:
-            x = lerp(-34, 30, ease_out(t / 2.2))
-            spr, _ = doctor(phase=(t * 2.2) % 1, prop='bag')
-        elif t < 3.6:
+            paste(lay, fx.silhouette(bear(t, 'stand', tilt=0), (60, 36, 28)), 48, 191 - 11 * pk)
+            img.alpha_composite(lay.crop((51, 177, 68, 190)), (51, 177))
+        smoke(img, t, 135, 126)
+        k = ease((t - 7.0) / 0.8) * (1 - ease((t - 9.6) / 0.6))
+        if t >= 7.0:
+            once('door_open', 'creak', t=7.0)
+        if t >= 9.6:
+            once('door_close', 'thud', t=9.6)
+        self.door(img, k)
+        # doctor: walk in, stop at the sign, walk to the door, step into the light
+        if t < 2.4:
+            x = lerp(-34, 30, t / 2.4)
+        elif t < 4.6:
             x = 30
-            spr, _ = doctor(front='point' if 2.5 < t < 3.3 else 'down', prop=None if 2.5 < t < 3.3 else 'bag',
-                            mouth='open' if 2.6 < t < 3.3 else 'neutral', blink=(3.4 < t < 3.5))
-        elif t < 5.0:
-            x = lerp(30, 82, ease((t - 3.6) / 1.4))
-            spr, _ = doctor(phase=(t * 2.2) % 1, prop='bag')
+        elif t < 6.6:
+            x = lerp(30, 82, (t - 4.6) / 2.0)
         else:
             x = 82
-            spr, _ = doctor(front='down', prop='bag', mouth='smile')
-        paste(img, spr, x, 248 - 64)
-        if 2.6 < t < 3.3:
-            d = DR(img)
-            d.rectangle([x + 14, 168, x + 16, 175], fill=rgba(P['red']))
-            d.rectangle([x + 14, 177, x + 16, 178], fill=rgba(P['red']))
-        snowflakes(img, t, 11, 70, 16)
-        # title
-        if t < 3.0:
-            ti = text_img("DR PIXEL", (255, 255, 255), shadow=(22, 18, 36), scale=3)
-            yk = ease_out(t / 0.6)
-            ty = int(lerp(-40, 54, yk) - ease((t - 2.4) / 0.6) * 130)
-            paste(img, ti, (W - ti.width) // 2, ty)
-            if t > 0.6:
-                st = text_img("ÉPISODE 20", FUR_L, shadow=(22, 18, 36))
-                paste(img, st, (W - st.width) // 2, ty + 44)
-        caption(img, "SITE-24 - OURSONS INTERDITS", 3.2, t, y=22, accent=P['red'])
+        d = DR(img)
+        xs, step = -34, 0
+        while xs + 6 < x + 10:                       # footprints in the snow
+            d.rectangle([xs + 12, 249 + (step % 2) * 2, xs + 14, 249 + (step % 2) * 2], fill=(120, 130, 175, 200))
+            xs += 7; step += 1
+        if t < 2.4 or 4.6 <= t < 6.6:
+            spr, _ = doctor(phase=(x / 26.0) % 1, prop='bag')
+        elif t < 4.6:
+            pt = 2.8 < t < 4.2
+            spr, _ = doctor(front='point' if pt else 'down', prop=None if pt else 'bag', mouth='open' if pt else 'neutral',
+                            blink=auto_blink(t, 2.0), bob=1 if 2.4 < t < 2.55 else 0)
+        else:
+            spr, _ = doctor(front='down', prop='bag', mouth='smile', blink=auto_blink(t, 2.6), bob=1 if 6.6 < t < 6.75 else 0)
+        fade = clamp((t - 8.0) / 0.9)
+        if fade > 0:
+            a = np.array(spr).astype(np.float32)
+            a[:, :, :3] = a[:, :, :3] * (1 - fade) + np.array([255, 230, 170]) * fade
+            a[:, :, 3] *= (1 - fade * fade)
+            spr = Image.fromarray(a.astype(np.uint8))
+        if fade < 1:
+            ground_shadow(img, x + 18, 248, 18, strength=int(80 * (1 - fade)))
+            paste(img, spr, x, 248 - 64)
+        snow_layers(img, t, 11)
+        layer = new(W, H)
+        cut = 2.8 < t < 4.2
+        if cut:                                      # cut-in x3 on the sign and his surprise
+            img = crop2(img, 6, 150, 60, 107)
+            caption(layer, "OURSONS INTERDITS ?!", 2.9, t, y=286, accent=P['red'])
+        else:
+            if t < 2.6:
+                ti = text_img("DR PIXEL", (244, 242, 236), shadow=(22, 18, 36), scale=3)
+                ty = int(lerp(-40, 54, ease_out(t / 0.6)) - ease((t - 2.0) / 0.6) * 130)
+                paste(layer, ti, (W - ti.width) // 2, ty)
+                if t > 0.6:
+                    st = text_img("ÉPISODE 20", FUR_L, shadow=(22, 18, 36))
+                    paste(layer, st, (W - st.width) // 2, ty + 44)
+            caption(layer, "SITE-24 - OURSONS INTERDITS", 4.3, t, y=22, accent=P['red'], glitch=True)
         img = iris(img, t, 0.6, opening=True)
-        if t > self.dur - 0.5:
-            img = iris(img, t - (self.dur - 0.5), 0.5, opening=False, cx=100, cy=226)
-        return img
+        z = 1 + 0.18 * ease((t - 6.4) / 3.0) if not cut else 1
+        return img, (z, 100, 222), layer, {'vignette': 0.35}
 
 
-# ============================================================ S2 CORRIDOR TRAVELLING (wanted posters)
+# ============================================================ S2 CORRIDOR: parallax, POV poster, jump cuts, a shadow, a slam
 class E2:
     dur = 6.6
     WW = 520
@@ -322,50 +401,101 @@ class E2:
         d.rectangle([306, 220, 324, 226], fill=rgba((70, 120, 200)))
         self.bg = outline(bg)
         self.lamps = [30 + i * 70 for i in range(8)]
+        # the posters are drawn live so they can shiver in the draught
+        d = ImageDraw.Draw(self.bg)
+        self.posters = [40, 190, 330, 460]
+        for px in self.posters:
+            d.rectangle([px - 1, 103, px + 35, 151], fill=rgba((196, 206, 180)))
+        poster = new(36, 48)
+        pd = ImageDraw.Draw(poster)
+        pd.rectangle([0, 0, 34, 46], fill=rgba((244, 236, 210)))
+        poster.alpha_composite(text_img("AVIS", (160, 30, 40)), (6, 0))
+        poster.alpha_composite(bear_base(0, 'stand'), (6, 13))
+        pd.line([4, 40, 30, 40], fill=rgba((120, 110, 90)))
+        pd.point((17, 1), fill=rgba(P['red']))
+        self.poster = outline(poster)
 
-    def frame(self, t):
-        WW = self.WW
+    def corridor(self, t, dx, look_back=False, stop=False, door_state=0.0, shadow_x=None, pillars=True):
         world = self.bg.copy()
         d = DR(world)
-        # fluorescent lamps, one flickers
-        for i, lx in enumerate(self.lamps):
-            on = not (i == 4 and (int(t * 12) % 5 in (0, 2)))
-            d.rectangle([lx, 80, lx + 26, 84], fill=rgba((255, 255, 230) if on else (120, 124, 110)))
+        for i, px in enumerate(self.posters):
+            s = math.sin(t * 2.2 + i * 1.3) * 0.05 + math.sin(t * 7.1 + i) * 0.012
+            paste(world, self.poster.transform(self.poster.size, Image.AFFINE, (1, -s, 0, 0, 1, 0), Image.NEAREST), px, 103)
+        flick = False
+        for i, lx in enumerate(self.lamps):          # sterile neons, failing at random
+            on = not ((i * 7 + int(t * 14)) % 23 == 0 or (i == 4 and int(t * 12) % 5 in (0, 2)))
+            flick |= (i == 4 and not on)
+            d.rectangle([lx, 80, lx + 26, 84], fill=rgba((236, 255, 226) if on else (110, 118, 104)))
             if on:
-                d.polygon([(lx, 84), (lx + 26, 84), (lx + 40, 150), (lx - 14, 150)], fill=rgba((255, 255, 220), 26))
-        # eyes blinking inside a vent behind the doctor
-        if 2.8 < t < 4.6 and int(t * 3) % 4 != 0:
-            vx, vy = self.vents[1]
-            d.rectangle([vx + 4, vy + 5, vx + 5, vy + 6], fill=rgba((250, 250, 250)))
-            d.rectangle([vx + 10, vy + 5, vx + 11, vy + 6], fill=rgba((250, 250, 250)))
-        # doctor walks along, looking around
-        k = clamp(t / 5.6)
-        dx = lerp(-10, 420, k)
-        if k < 1:
-            look_back = 3.0 < t < 3.8
-            spr, _ = doctor(phase=(t * 2.0) % 1, prop='bag', mouth='open' if look_back else 'neutral')
-            if look_back:
-                spr = spr.transpose(FLIP)
+                d.polygon([(lx, 84), (lx + 26, 84), (lx + 44, 160), (lx - 18, 160)], fill=(220, 255, 220, 24))
+                d.rectangle([lx - 2, 256, lx + 28, 258], fill=(236, 255, 236, 40))
+        ddx = 270                                    # a door ajar: a blade of warm light
+        if door_state < 1:
+            gap = 6 * (1 - door_state)
+            d.rectangle([ddx + 3, 154, ddx + 3 + gap, 248], fill=rgba((255, 214, 150)))
+            d.polygon([(ddx + 3, 248), (ddx + 3 + gap, 248), (ddx + 3 + gap + 30, 290), (ddx - 10, 290)],
+                      fill=(255, 214, 150, int(70 * (1 - door_state))))
+            if shadow_x is not None:
+                d.rectangle([ddx + 3, 230, ddx + 3 + gap, 248], fill=rgba((40, 26, 20)))
+                d.polygon([(ddx + 3, 248), (ddx + 3 + gap, 248), (ddx + 10 + shadow_x, 290), (ddx - 4 + shadow_x, 290)],
+                          fill=(20, 12, 10, 180))
+        if stop:
+            spr, _ = doctor(front='down', prop='bag', mouth='open' if look_back else 'neutral', blink=auto_blink(t, 2.4))
         else:
-            spr, _ = doctor(front='clip', prop='clip', blink=(int(t * 2) % 5 == 0))
+            spr, _ = doctor(phase=(dx / 26.0) % 1, prop='bag')
+        if look_back:
+            spr = spr.transpose(FLIP)
+        DR(world).polygon([(dx + 10, 248), (dx + 26, 248), (dx + 64, 262), (dx + 40, 262)], fill=(20, 30, 24, 120))
         paste(world, spr, dx, 248 - 64)
-        camx = clamp(dx + 18 - W / 2, 0, WW - W)
+        ref = spr.transpose(Image.FLIP_TOP_BOTTOM)    # reflection on the tiles
+        a = np.array(ref); a[:, :, 3] = (a[:, :, 3] * 0.2).astype(np.uint8)
+        lay = new(self.WW, H)
+        paste(lay, Image.fromarray(a), dx, 248)
+        world.alpha_composite(lay.crop((0, 248, self.WW, H)), (0, 248))
+        camx = clamp(dx + 18 - W / 2, 0, self.WW - W)
         img = world.crop((int(camx), 0, int(camx) + W, H))
-        # dust motes in the light
-        dd = DR(img)
-        r = rng(3)
-        for i in range(16):
-            x = (r.uniform(0, W) + t * 4) % W
-            y = r.uniform(90, 240) + math.sin(t + i) * 4
-            dd.point((x, y), fill=rgba((255, 255, 230), 150))
-        caption(img, "SCP-1048 EN LIBERTÉ !", 0.5, t, y=22, accent=FUR)
-        img = iris(img, t, 0.4, opening=True)
-        if t > self.dur - 0.08:
-            img = letterbox_flash(img, 0.7)
+        dl = DR(img)
+        for k in range(4 if pillars else 0):          # foreground pillars: parallax x1.7
+            px = (k * 150 - camx * 1.7) % 600 - 60
+            dl.rectangle([px, 0, px + 16, H], fill=rgba((34, 40, 38)))
+            dl.rectangle([px + 2, 0, px + 4, H], fill=rgba((52, 60, 56)))
+        if flick:
+            dl.rectangle([0, 0, W, H], fill=(0, 0, 0, 60))
+            once(('buzz', int(t * 3)), 'buzz')
         return img
 
+    def frame(self, t):
+        layer = new(W, H)
+        fxd = {'vignette': 0.45, 'tension': 0.0}
+        if t < 2.6:
+            img = self.corridor(t, lerp(-10, 120, t / 2.6))
+        elif t < 4.0:                                 # POV on a wanted poster, handheld
+            img = self.corridor(t, 120, pillars=False)
+            tt = t - 2.6
+            ox, oy = 2 * math.sin(tt * 2.3), 2 * math.sin(tt * 3.1)
+            cx = 190 - clamp(120 + 18 - W / 2, 0, self.WW - W)
+            img = img.crop((int(cx - 6 + ox), int(98 + oy), int(cx - 6 + ox) + 48, int(98 + oy) + 85)).resize((W, H), Image.NEAREST)
+            caption(layer, "AVIS DE RECHERCHE", 2.8, t, y=286, accent=FUR)
+        elif t < 5.6:                                 # jump cut further down; a small shadow crosses the light
+            sx = None
+            if 4.7 < t < 5.0:
+                sx = lerp(-20, 40, (t - 4.7) / 0.3)
+                once('scurry', 'scurry')
+            img = self.corridor(t, lerp(190, 236, (t - 4.0) / 1.6), shadow_x=sx)
+            fxd['tension'] = 0.3 if t > 4.7 else 0
+        else:                                         # he stops... SLAM
+            if t >= 6.3:
+                once('slam', 'slam', t=6.3)
+            img = self.corridor(t, 236, stop=True, door_state=ease((t - 6.3) / 0.12))
+            if 6.3 < t < 6.7:
+                img = shake(img, t, 2)
+            fxd['tension'] = 0.5 if t < 7.2 else 0.25
+        if not (2.6 <= t < 4.0):
+            caption(layer, "SCP-1048 EN LIBERTÉ !", 0.5, t, y=22, accent=P['red'], glitch=True)
+        return img, None, layer, fxd
 
-# ============================================================ S3 STAFF BREAK ROOM: the hug
+
+# ============================================================ S3 BREAK ROOM: bouncing arrival, silence on the faces, the hug
 def break_room():
     bg = new(W, H, rgba((236, 214, 170)))
     d = DR(bg)
@@ -415,55 +545,77 @@ class E3:
     def __init__(self):
         self.bg = break_room()
 
-    def frame(self, t):
+    def room(self, t, bear_spr, bx, by, hug=False, wall_shadow=0.0):
         img = self.bg.copy()
         d = DR(img)
-        # clock hand
         a = t * 2
         d.line([107, 37, 107 + math.cos(a) * 5, 37 + math.sin(a) * 5], fill=rgba(OUT[:3]))
-        # vending machine glow pulse
         glow(img, 148, 168, 22 + 2 * math.sin(t * 3), (140, 200, 255), 0.12)
-        # snow outside the window
-        snowflakes(img, t, 33, 18, 10, area=(24, 64, 76, 108))
-        # doctor standing, then surprised, then melts
-        hugged = t > 3.0
-        startled = 2.9 < t < 3.6
-        spr, _ = doctor(front='point' if startled else ('down' if not hugged else 'thumb'),
-                        prop=None if (startled or hugged) else 'bag',
-                        mouth='open' if startled else ('smile' if hugged else 'neutral'),
-                        blink=(1.2 < t < 1.3), bob=-2 if 2.9 < t < 3.1 else 0)
-        dx = 30
-        paste(img, spr, dx, 236 - 64)
-        # bear walks in from the right and hugs the doctor's lower leg
-        if t < 2.8:
-            bx = lerp(190, 64, ease_out(t / 2.8))
-            b = bear(t, 'stand', phase=(t * 2.6) % 1, look=-1)
-        else:
-            bx = 56
-            b = bear(t, 'hug', look=-1, blink=(4.2 < t < 4.4))
-            b = b.transpose(FLIP)
-        paste(img, b, bx, 236 - 26)
-        if hugged:
-            for i in range(4):
-                u = ((t - 3.0) * 0.6 + i / 4) % 1
-                hx = 62 + math.sin(u * 7 + i) * 8 + i * 4
-                hy = 206 - u * 60
-                c = (255, 110, 140)
-                d.point([(hx, hy), (hx + 2, hy), (hx - 1, hy + 1), (hx + 1, hy + 1), (hx + 3, hy + 1),
-                         (hx, hy + 2), (hx + 1, hy + 2), (hx + 2, hy + 2), (hx + 1, hy + 3)], fill=rgba(c))
-        # second half: close shot x2 on the hug
-        if t > 4.6:
-            img = img.crop((10, 140, 100, 300)).resize((W, H), Image.NEAREST)
-        caption(img, "SCP-1048 - 33 CM", 1.6, t, y=22, accent=FUR)
-        if t > 3.4:
-            caption(img, "CÂLIN AU MOLLET !", 3.4, t, y=286, accent=(255, 110, 140))
-        img = iris(img, t, 0.4, opening=True)
-        if t > self.dur - 0.4:
-            img = iris(img, t - (self.dur - 0.4), 0.4, opening=False, cx=90, cy=220)
+        snow_layers(img, t, 33, area=(24, 64, 76, 108), dens=0.3)
+        if wall_shadow > 0:                           # its shadow does NOT match its pose
+            sh = fx.silhouette(bear(t, 'up', tilt=0), (60, 40, 30), int(90 * wall_shadow))
+            paste(img, sh.resize((sh.width * 2, sh.height * 2), Image.NEAREST), bx - 16, 150)
+        spr, _ = doctor(front='thumb' if hug else 'down', prop=None if hug else 'bag',
+                        mouth='smile' if hug else 'neutral', blink=auto_blink(t, 2.9, 1.0))
+        ground_shadow(img, 48, 236, 18, light_x=148)
+        paste(img, spr, 30, 236 - 64)
+        ground_shadow(img, bx + 11, 236, 12, light_x=148)
+        paste(img, bear_spr, bx, by)
         return img
 
+    def frame(self, t):
+        layer = new(W, H)
+        fxd = {'vignette': 0.3, 'tension': 0.0}
+        cam = None
+        if t < 2.6:                                   # cute: it bounces in (squash on landing)
+            bx = lerp(190, 60, ease_out(t / 2.6))
+            hk = (t * 2.6) % 1
+            hop = math.sin(hk * math.pi) * 9
+            b = bear(t, 'stand', look=-1)
+            if hk < 0.12 or hk > 0.92:
+                b = b.resize((int(b.width * 1.2), int(b.height * 0.82)), Image.NEAREST)
+                if hk < 0.12:
+                    once(('boing', int(t * 2.6)), 'boing')
+            img = self.room(t, b, bx, 236 - b.height - hop)
+            cam = (1 + 0.3 * ease((t - 1.4) / 1.2), 80, 210)
+            caption(layer, "SCP-1048 - 33 CM", 1.0, t, y=22, accent=FUR)
+        elif t < 3.7:                                 # x6 on its face, looking up. Silence.
+            tt = t - 2.6
+            b = bear(t, 'stand', look=-1, blink=(0.6 < tt < 0.72), tilt=-1 if tt > 0.4 else 0)
+            img = self.room(t, b.transpose(FLIP), 60, 236 - 26).crop((56, 198, 86, 251)).resize((W, H), Image.NEAREST)
+        elif t < 4.8:                                 # his face, holding still
+            tt = t - 3.7
+            img = dither_grad(W, H, [(0, (236, 214, 170)), (1, (200, 170, 130))], 8)
+            paste(img, portrait(brow='raise', blink=False, mouth='neutral' if tt < 0.7 else 'smile'), (W - 100) // 2 - 4, H - 142)
+            cam = (1 + 0.08 * tt, 90, 220)
+        elif t < 8.4:                                 # the hug (x2), a tiny chime... and the wrong shadow
+            once('chime', 'chime', t=4.8)
+            ws = ease((t - 6.0) / 0.4) * (1 - ease((t - 7.4) / 0.3))
+            if ws > 0:
+                once('wrong', 'whisper', t=6.0)
+            img = self.room(t, bear(t, 'hug', look=-1).transpose(FLIP), 56, 236 - 26, hug=True, wall_shadow=ws)
+            d = DR(img)
+            for i in range(5):
+                x, y, al = bell_float(t - 4.8, i, 5, 64 + i * 4, 206, rise=60, sway=6)
+                heart(d, x, y, al)
+            img = crop2(img, 10, 140, 90, 160)
+            caption(layer, "CÂLIN AU MOLLET !", 5.2, t, y=286, accent=HEART)
+            fxd['tension'] = 0.25 * ws
+        else:                                         # happy close-up
+            tt = t - 8.4
+            img = dither_grad(W, H, [(0, (250, 210, 200)), (0.6, (255, 180, 190)), (1, (240, 150, 170))], 10)
+            d = DR(img)
+            for i in range(10):
+                x, y, al = bell_float(tt, i, 10, 14 + (i * 37) % 150, 300, rise=260, sway=8, speed=0.25)
+                heart(d, x, y, al)
+            paste(img, portrait(brow='raise', blink=auto_blink(tt, 2.2, 1.0), mouth='smile'), (W - 100) // 2 - 4, H - 142)
+            b = bear(t, 'hug', look=-1).transpose(FLIP)
+            paste(img, b.resize((b.width * 2, b.height * 2), Image.NEAREST), 116, H - 56)
+            caption(layer, "IMPOSSIBLE DE RÉSISTER", 8.6, t, y=22, accent=HEART)
+        return img, cam, layer, fxd
 
-# ============================================================ S4 CHECK-UP, DANCE AND A DRAWING (x2)
+
+# ============================================================ S4 CHECK-UP, DANCE, A DRAWING... KETER (x2)
 class E4:
     dur = 6.8
 
@@ -474,50 +626,46 @@ class E4:
         img = self.bg.copy()
         d = DR(img)
         glow(img, 148, 168, 22 + 2 * math.sin(t * 3), (140, 200, 255), 0.12)
-        # doctor examines with stethoscope, then receives a drawing
         if t < 2.6:
-            spr, _ = doctor(front='steth', prop='steth', mouth='neutral' if t < 1.4 else 'smile', blink=(0.8 < t < 0.9))
+            once('steth', 'boop', t=0.4)
+            spr, _ = doctor(front='steth', prop='steth', mouth='neutral' if t < 1.4 else 'smile', blink=auto_blink(t, 2.3))
         elif t < 4.2:
-            spr, _ = doctor(front='down', mouth='smile', blink=(3.4 < t < 3.5))
+            spr, _ = doctor(front='down', mouth='open' if t < 3.0 else 'smile', blink=auto_blink(t, 2.3))
         else:
-            spr, _ = doctor(front='clip', mouth='smile', blink=(5.6 < t < 5.7))
+            spr, _ = doctor(front='clip', mouth='smile', blink=auto_blink(t, 2.3))
+        ground_shadow(img, 62, 236, 18, light_x=148)
         paste(img, spr, 44, 236 - 64)
-        # bear: dances and jumps, then holds out its drawing
         if t < 1.4:
-            b = bear(t, 'stand', look=-1)
-            hop = 0
+            b, hop = bear(t, 'stand', look=-1), 0
         elif t < 4.0:
             hop = abs(math.sin(t * 7)) * 6
+            once(('hop', int(t * 7 / math.pi)), 'hop')
             b = bear(t, 'dance', look=-1 + int(t * 3) % 3)
         else:
-            hop = 0
-            b = bear(t, 'hold', look=-1, paper=t < 4.4)
-        b = b.transpose(FLIP)
-        paste(img, b, 86, 236 - 26 - hop)
-        # music notes while dancing
-        if 1.4 < t < 4.0:
-            for i in range(3):
-                u = ((t - 1.4) * 0.8 + i / 3) % 1
-                nx, ny = 100 + i * 10 + math.sin(u * 6) * 3, 206 - u * 40
-                d.rectangle([nx, ny, nx + 1, ny + 5], fill=rgba(OUT[:3]))
-                d.rectangle([nx - 2, ny + 4, nx + 1, ny + 6], fill=rgba(OUT[:3]))
-                d.line([nx + 1, ny, nx + 3, ny + 1], fill=rgba(OUT[:3]))
-        # the drawing floats up to the doctor's clipboard hand
+            hop, b = 0, bear(t, 'hold', look=-1, paper=t < 4.4)
+        ground_shadow(img, 97, 236, max(6, 12 - hop), light_x=148)
+        paste(img, b.transpose(FLIP), 86, 236 - 26 - hop)
+        if 1.4 < t < 4.4:
+            for i in range(4):
+                nx, ny, al = bell_float(t - 1.4, i, 4, 102 + i * 6, 212, rise=46, sway=6, speed=0.7)
+                c = (40, 30, 60, al)
+                d.rectangle([nx, ny, nx + 1, ny + 5], fill=c)
+                d.rectangle([nx - 2, ny + 4, nx + 1, ny + 6], fill=c)
+                d.line([nx + 1, ny, nx + 3, ny + 1], fill=c)
         if t > 4.2:
+            once('paper', 'paper', t=4.2)
             k = ease((t - 4.2) / 0.6)
-            dr = drawing()
-            paste(img, dr, lerp(90, 64, k), lerp(214, 190, k))
-        view = img.crop((30, 150, 120, 310)).resize((W, H), Image.NEAREST)
-        caption(view, "IL DANSE ET IL DESSINE", 0.5, t, y=22, accent=FUR)
-        if t > 4.4:
-            caption(view, "CLASSE : KETER", 4.4, t, y=286, accent=P['red'], box=(60, 10, 20))
-        view = iris(view, t, 0.3, opening=True)
-        if t > self.dur - 0.08:
-            view = letterbox_flash(view, 0.8)
-        return view
+            paste(img, drawing(), lerp(90, 64, k), lerp(214, 190, k) - math.sin(k * math.pi) * 8)
+        view = crop2(img, 30, 150, 90, 160)
+        layer = new(W, H)
+        caption(layer, "IL DANSE ET IL DESSINE", 0.5, t, y=22, accent=FUR)
+        if t > 4.6:
+            once('keter', 'hit', t=4.6)
+            caption(layer, "CLASSE : KETER", 4.6, t, y=286, accent=P['red'], box=(60, 10, 20), glitch=True)
+        return view, (1 + 0.12 * ease((t - 4.6) / 0.5), 90, 180), layer, {'vignette': 0.3, 'tension': 0.35 if t > 4.6 else 0}
 
 
-# ============================================================ S5 SECRET WORKSHOP: shadows on the wall
+# ============================================================ S5 SECRET WORKSHOP: muffled, dancing shadows, blackout, low angle
 class E5:
     dur = 7.0
 
@@ -550,116 +698,175 @@ class E5:
         # doorway on the left (light from the corridor)
         d.rectangle([0, 140, 30, 236], fill=rgba((30, 26, 30)))
         self.bg = outline(bg)
+        wall_drawings(self.bg, 6, 60)
 
-    def frame(self, t):
+    def lamp(self, t):
+        if 3.4 < t < 4.6:
+            return 0.0
+        n = 0.85 + 0.15 * math.sin(t * 23) * math.sin(t * 7.3)
+        return n * (0.5 if int(t * 13) % 17 == 0 else 1)
+
+    def scene(self, t):
         img = self.bg.copy()
         d = DR(img)
-        # hanging lamp swinging
-        sw = math.sin(t * 1.6) * 8
-        lit = not (2.2 < t < 2.4 or 3.6 < t < 4.4 or 5.4 < t < 5.6 or (t > 4.4 and int(t * 10) % 9 == 0))
+        lit = self.lamp(t)
+        sw = math.sin(t * 1.6) * 8                    # one bare swinging bulb
         lx, ly = 110 + sw, 52
         d.line([110, 0, lx, ly], fill=rgba((24, 22, 26)))
         d.polygon([(lx - 6, ly + 6), (lx + 6, ly + 6), (lx + 3, ly), (lx - 3, ly)], fill=rgba((60, 70, 60)))
-        if lit:
-            d.polygon([(lx - 6, ly + 6), (lx + 6, ly + 6), (lx + 60, 236), (lx - 60, 236)], fill=rgba((255, 230, 160), 34))
-            d.rectangle([lx - 2, ly + 6, lx + 2, ly + 8], fill=rgba((255, 240, 180)))
-        # the giant shadow of a little bear, working, cast on the wall (never the bear itself)
-        work = math.sin(t * 8)
-        sh = silhouette(bear(t, 'up' if work > 0 else 'stand', look=1), (20, 16, 24), 200)
-        sh = sh.resize((sh.width * 3, sh.height * 3), Image.NEAREST)
+        if lit > 0:
+            d.polygon([(lx - 6, ly + 6), (lx + 6, ly + 6), (lx + 60, 236), (lx - 60, 236)], fill=(255, 230, 160, int(40 * lit)))
+            d.rectangle([lx - 2, ly + 6, lx + 2, ly + 8], fill=rgba(mix((120, 110, 80), (255, 240, 180), lit)))
+            glow(img, lx, ly + 8, 10, (255, 230, 160), 0.25 * lit)
+        work = math.sin(t * 8)                        # its giant shadow at work, dancing with the bulb
+        sh = fx.silhouette(bear(t, 'up' if work > 0 else 'stand', look=1, tilt=0), (20, 16, 24), int(200 * max(lit, 0.6)))
         shx = 46 - sw * 1.5
-        paste(img, sh, shx, 126)
-        # hammer in the shadow's hand
-        hx = shx + 56
-        hy = 120 if work > 0 else 150
-        d.line([hx, hy + 14, hx + 4, hy], fill=rgba((20, 16, 24), 200), width=3)
-        d.rectangle([hx - 2, hy - 4, hx + 10, hy + 2], fill=rgba((20, 16, 24), 200))
-        # sparks on the bench at each hit
-        if work < -0.6 and lit:
+        paste(img, sh.resize((sh.width * 3, sh.height * 3), Image.NEAREST), shx, 126)
+        hx, hy = shx + 56, (120 if work > 0 else 150)
+        d.line([hx, hy + 14, hx + 4, hy], fill=(20, 16, 24, 200), width=3)
+        d.rectangle([hx - 2, hy - 4, hx + 10, hy + 2], fill=(20, 16, 24, 200))
+        if work < -0.6 and lit > 0:
+            once(('clank', int(t * 8 / (2 * math.pi))), 'clank')
             r = rng(int(t * 20))
-            for i in range(6):
-                sx, sy = 130 + r.uniform(-8, 8), 200 - r.uniform(0, 12)
-                d.point((sx, sy), fill=rgba((255, 220, 120)))
-        # doctor peeks in from the doorway
-        k = ease((t - 0.6) / 0.8)
-        spr, _ = doctor(front='down', mouth='open' if t > 1.6 else 'neutral', blink=False)
-        paste(img, spr, lerp(-36, 2, k), 236 - 64)
-        if not lit:
-            dark = new(W, H, (6, 4, 10, 238))
-            img.alpha_composite(dark)
-            d = DR(img)
-            # in the dark: a jagged scrap-metal shape with two red eyes near the bench
-            if t > 3.6:
-                cx = 150
-                pts = [(cx - 9, 236), (cx - 10, 222), (cx - 7, 216), (cx - 9, 208), (cx - 4, 210), (cx, 206),
-                       (cx + 4, 210), (cx + 9, 208), (cx + 7, 216), (cx + 10, 222), (cx + 9, 236)]
-                d.polygon(pts, fill=rgba((26, 18, 16)))
-                d.polygon([(cx - 9, 208), (cx - 11, 202), (cx - 6, 206)], fill=rgba((26, 18, 16)))
-                d.polygon([(cx + 9, 208), (cx + 11, 202), (cx + 6, 206)], fill=rgba((26, 18, 16)))
-                glow(img, cx, 213, 9, EYE_RED, 0.35)
-                d.rectangle([cx - 4, 212, cx - 3, 213], fill=rgba(EYE_RED))
-                d.rectangle([cx + 3, 212, cx + 4, 213], fill=rgba(EYE_RED))
-            # the doctor's glasses catch a glint
-            d.point((lerp(-36, 2, k) + 25, 236 - 64 + 15), fill=rgba((200, 230, 255)))
-        caption(img, "ATELIER SECRET", 0.5, t, y=22, accent=RUST)
-        if t > 3.8:
-            caption(img, "SES COPIES SONT HOSTILES", 3.8, t, y=286, accent=EYE_RED, box=(40, 8, 12))
-        img = iris(img, t, 0.4, opening=True)
-        if t > self.dur - 0.08:
-            img = letterbox_flash(img, 0.9)
+            for i in range(7):
+                a = r.uniform(-2.6, -0.5); L = r.uniform(2, 9) * ((t * 8) % 1)
+                d.point((130 + math.cos(a) * L, 200 + math.sin(a) * L), fill=rgba((255, 220, 120)))
+        dxp = lerp(-36, 2, ease((t - 0.6) / 0.8))
+        spr, _ = doctor(front='down', mouth='open' if 1.6 < t < 3.0 else 'neutral', blink=auto_blink(t, 2.5))
+        if lit > 0:
+            ground_shadow(img, dxp + 18, 236, 18, light_x=lx, strength=int(100 * lit))
+        paste(img, spr, dxp, 236 - 64)
+        if lit < 1:
+            img.alpha_composite(new(W, H, (6, 4, 10, int(238 * (1 - lit)) if lit > 0 else 240)))
         return img
 
+    def lowangle(self, t):
+        tt = t - 4.6
+        img = dither_grad(W, H, [(0, (20, 14, 18)), (0.5, (44, 30, 30)), (1, (70, 46, 36))], 10)
+        d = DR(img)
+        for k in range(-5, 6):                        # beams converging upward: we look UP at it
+            d.line([90 + k * 40, H, 90 + k * 9, -60], fill=rgba((34, 24, 26)), width=2)
+        lx, ly = 90 + math.sin(t * 2.2) * 14, 70
+        d.line([90, 0, lx, ly], fill=rgba((16, 12, 14)))
+        d.ellipse([lx - 4, ly, lx + 4, ly + 9], fill=rgba((255, 236, 170)))
+        glow(img, lx, ly + 4, 60, (255, 200, 120), 0.22)
+        d.rectangle([0, 300, W, H], fill=rgba((40, 30, 28)))
+        q = math.floor(tt * 5) / 5                    # jerky: the copy only updates 5 times per second
+        r = rng(int(q * 10))
+        jx = r.choice([-2, 0, 0, 2]); look = r.choice([-1, 0, 1])
+        sb = scrap_bear(look=look)
+        bx, by = (W - sb.width) // 2 + jx, 300 - sb.height + 6
+        paste(img, sb, bx, by)
+        if not (0.9 < tt < 1.0):
+            for ex in (11 - 3 + look, 11 + 2 + look):
+                x0, y0 = bx + 1 + ex * 5, by + 1 + 4 * 5
+                glow(img, x0 + 4, y0 + 3, 12, EYE_RED, 0.35)
+                d.rectangle([x0, y0, x0 + 8, y0 + 6], fill=rgba(EYE_RED))
+                d.rectangle([x0 + 2, y0 + 1, x0 + 4, y0 + 2], fill=rgba((255, 170, 150)))
+        return img
 
-# ============================================================ S6 SECURITY ROOM: close-up portrait
+    def frame(self, t):
+        layer = new(W, H)
+        fxd = {'vignette': 0.6, 'tension': 0.15}
+        cam = None
+        for k in range(int(max(0, t - 0.3) / 1.3) + 1):
+            if t >= 0.3 + k * 1.3:
+                once(('drip', k), 'drip', t=0.3 + k * 1.3)
+        if t < 3.4:                                   # wide, then a slow push toward the shadows
+            img = self.scene(t)
+            cam = (1 + 0.3 * ease((t - 0.8) / 2.6), 70, 160)
+            caption(layer, "ATELIER SECRET", 0.5, t, y=22, accent=RUST)
+        elif t < 4.6:                                 # blackout: breathing, the drip
+            img = new(W, H, rgba((8, 6, 12)))
+            once('breath', 'breath', t=3.5)
+            fxd['tension'] = 0.4
+        elif t < 6.4:                                 # LOW ANGLE: the scrap copy
+            once('reveal', 'reveal', t=4.6)
+            img = self.lowangle(t)
+            if t < 4.9:
+                img = shake(img, t, 2)
+            fxd['tension'] = 1.0
+            cam = (1 + 0.06 * (t - 4.6), 90, 200)
+        elif t < 7.4:                                 # his face
+            img = new(W, H, rgba((14, 10, 18)))
+            glow(img, 150, 120, 60, EYE_RED, 0.18)
+            paste(img, portrait(brow='raise', blink=False, mouth='open', bubble='!'), (W - 100) // 2 - 4, H - 142)
+            img = shake(img, t, 2 if t < 6.8 else 1)
+            fxd['tension'] = 0.8
+        else:                                         # the spot is empty; he backs away
+            tt = t - 7.4
+            img = self.bg.copy()
+            d = DR(img)
+            lx, ly = 110 + math.sin(t * 4.0) * 16, 52
+            d.line([110, 0, lx, ly], fill=rgba((24, 22, 26)))
+            d.polygon([(lx - 6, ly + 6), (lx + 6, ly + 6), (lx + 60, 236), (lx - 60, 236)], fill=(255, 230, 160, 34))
+            d.rectangle([lx - 2, ly + 6, lx + 2, ly + 8], fill=rgba((255, 240, 180)))
+            x = lerp(2, -40, ease(tt / 2.4))
+            spr, _ = doctor(phase=(-x / 26.0) % 1 if tt < 2.4 else None, front='down', mouth='open')
+            ground_shadow(img, x + 18, 236, 18, light_x=lx)
+            paste(img, spr, x, 236 - 64)
+            for i in range(3):
+                d.rectangle([140 + i * 6, 203 + math.sin(t * 9 + i) * 0.8, 142 + i * 6, 205], fill=rgba(RUST))
+            img.alpha_composite(new(W, H, (6, 4, 10, 120)))
+            fxd['tension'] = 0.5
+        return img, cam, layer, fxd
+
+
+# ============================================================ S6 SECURITY: POV on 9 screens, then a slow push-in on his face
 class E6:
     dur = 6.4
 
-    def frame(self, t):
-        img = new(W, H, rgba((18, 22, 30)))
+    def screens(self, t, bear_at):
+        img = new(W, H, rgba((14, 18, 22)))
         d = DR(img)
-        # wall of monitors behind the doctor
         r = rng(int(t * 12))
         for i in range(3):
             for j in range(3):
-                mx, my = 10 + i * 56, 34 + j * 42
-                d.rectangle([mx, my, mx + 48, my + 34], fill=rgba((50, 54, 66)))
-                d.rectangle([mx + 3, my + 3, mx + 45, my + 31], fill=rgba((20, 40, 34)))
-                # static noise
-                for k in range(26):
-                    d.point((mx + 3 + r.randrange(42), my + 3 + r.randrange(28)), fill=rgba((90, 150, 120)))
-                d.line([mx + 3, my + 3 + int(t * 20 + i * 7 + j * 11) % 28, mx + 45, my + 3 + int(t * 20 + i * 7 + j * 11) % 28],
-                       fill=rgba((110, 190, 150)))
-        # centre monitor: a little bear walks across, then is gone
-        mx, my = 66, 76
-        if t < 2.4:
-            bx = lerp(mx + 4, mx + 30, t / 2.4)
-            sb = silhouette(bear(t, 'stand', phase=(t * 2.6) % 1), (150, 230, 180))
-            sb = sb.resize((11, 13), Image.NEAREST)
-            paste(img, sb, bx, my + 16)
-        elif int(t * 2) % 2 == 0:
-            img.alpha_composite(text_img("?", (150, 230, 180)), (mx + 20, my + 12))
-        # red alarm light
-        if int(t * 2) % 2:
-            glow(img, 168, 18, 12, (255, 60, 60), 0.4)
-        pt = portrait(brow='frown' if t > 2.4 else 'raise', blink=(1.6 < t < 1.7 or 4.8 < t < 4.9),
-                      mouth='open' if 2.4 < t < 3.2 else 'neutral',
-                      glint=((t - 4.0) / 0.6) if 4.0 < t < 4.6 else -1.0,
-                      bubble='?' if 0.6 < t < 2.2 else ('!' if 2.6 < t < 3.6 else None))
-        px, py = (W - 100) // 2 - 4, H - 112 - 30
-        # desk edge
-        d.rectangle([0, 290, W, H], fill=rgba((60, 50, 44)))
-        paste(img, pt, px, py)
-        d = DR(img)
-        d.rectangle([0, 300, W, H], fill=rgba((70, 58, 50)))
-        d.line([0, 300, W, 300], fill=rgba((100, 84, 70)))
-        caption(img, "STATUT : INTROUVABLE", 2.6, t, y=12, accent=P['red'])
-        img = iris(img, t, 0.3, opening=True)
-        if t > self.dur - 0.5:
-            img = iris(img, t - (self.dur - 0.5), 0.5, opening=False, cx=86, cy=200)
-        return img
+                mx, my, mw, mh = 6 + i * 57, 40 + j * 82, 54, 76
+                d.rectangle([mx, my, mx + mw, my + mh], fill=rgba((44, 48, 58)))
+                d.rectangle([mx + 3, my + 3, mx + mw - 3, my + mh - 3], fill=rgba((18, 36, 30)))
+                d.line([mx + 10, my + mh - 3, mx + 22, my + 12], fill=rgba((40, 70, 56)))
+                d.line([mx + mw - 10, my + mh - 3, mx + mw - 22, my + 12], fill=rgba((40, 70, 56)))
+                for k in range(40):
+                    d.point((mx + 3 + r.randrange(mw - 6), my + 3 + r.randrange(mh - 6)), fill=rgba((80, 140, 110)))
+                cam_id = i + 3 * j + 1
+                if bear_at == cam_id:
+                    paste(img, fx.silhouette(bear(t, 'stand', tilt=0), (170, 240, 190)), mx + 16 + (t * 7) % 12, my + 40)
+                img.alpha_composite(text_img(f"{int(t + 7) // 60 + 41:02d}:{int(t + 7) % 60:02d}", (150, 220, 180)), (mx + 20, my + 4))
+                img.alpha_composite(text_img(f"C{cam_id}", (150, 220, 180)), (mx + 4, my + mh - 13))
+                if int(t * 2 + cam_id) % 2:
+                    d.rectangle([mx + 5, my + 6, mx + 7, my + 8], fill=rgba((255, 70, 70)))
+                crt(img, (mx + 3, my + 3, mx + mw - 3, my + mh - 3), t, cam_id)
+        return magnetic(img, t)
+
+    def frame(self, t):
+        layer = new(W, H)
+        fxd = {'vignette': 0.55, 'tension': 0.3}
+        cam = None
+        if t < 4.0:                                   # it jumps from screen to screen, then is gone
+            once('crt', 'crt', t=0.0)
+            bear_at = 5 if t < 1.6 else (6 if t < 2.4 else (9 if 2.9 < t < 3.1 else None))
+            if t >= 1.6:
+                once('jump', 'static', t=1.6)
+            if t >= 2.4:
+                once('gone', 'static', t=2.4)
+            img = self.screens(t, bear_at)
+        else:                                         # slow, almost invisible push-in on his face
+            tt = t - 4.0
+            img = new(W, H, rgba((14, 22, 20)))
+            glow(img, 90, 120, 120, (90, 200, 150), 0.10 + 0.02 * math.sin(t * 17))
+            for k in range(0, H, 3):
+                DR(img).line([0, k, W, k], fill=(0, 0, 0, 30))
+            paste(img, portrait(brow='raise' if tt < 1.4 else 'frown', blink=auto_blink(tt, 2.6, 0.8),
+                                mouth='open' if 1.4 < tt < 2.0 else 'neutral',
+                                glint=((tt - 2.6) / 0.6) if 2.6 < tt < 3.2 else -1.0), (W - 100) // 2 - 4, H - 142)
+            cam = (1 + 0.3 * ease(tt / 5.9), 88, 220)
+            caption(layer, "STATUT : INTROUVABLE", 4.6, t, y=22, accent=P['red'], glitch=True)
+            fxd['tension'] = 0.45
+        return img, cam, layer, fxd
 
 
-# ============================================================ S7 DAWN, LEAVING (à suivre)
+# ============================================================ S7 CLIFFHANGER: he leaves, glances back, the window goes dark
 class E7:
     dur = 7.8
 
@@ -694,49 +901,71 @@ class E7:
         self.fg = outline(b)
 
     def frame(self, t):
+        layer = new(W, H)
+        fxd = {'vignette': 0.45, 'tension': 0.0}
+        if t >= 7.4:                                  # cut to black, typed « À SUIVRE... »
+            typewriter(layer, "À SUIVRE...", 7.9, t, y=140)
+            if t > 9.6:
+                for i, s in enumerate(("SCP-1048 : TRENNERDIOS", "SCP WIKI - CC BY-SA 3.0")):
+                    c = text_img(s, (150, 144, 160))
+                    paste(layer, c, (W - c.width) // 2, 286 + 12 * i)
+            return new(W, H, rgba((10, 8, 14))), None, layer, fxd
         img = self.sky.copy()
         img.alpha_composite(self.fg)
         d = DR(img)
-        # the little bear waves from the window behind the doctor's back
-        k = ease((t - 1.2) / 0.6)
-        b = bear(t, 'wave' if t > 1.8 else 'stand', look=-2, blink=(3.0 < t < 3.2))
-        sh = b.crop((0, 0, 22, 18))
-        paste(img, sh, 132, lerp(190, 171, k))
-        d.rectangle([129, 189, 157, 189], fill=rgba((90, 64, 50)))
+        if t < 6.6:
+            glow(img, 143, 176, 22, (255, 210, 140), 0.14)
+            k = ease((t - 1.0) / 0.6)
+            b = bear(t, 'wave' if t > 1.6 else 'stand', look=-2)
+            paste(img, b.crop((0, 0, 22, 18)), 132, lerp(190, 171, k))
+            d.rectangle([129, 189, 157, 189], fill=rgba((90, 64, 50)))
+        else:                                         # the window light dies at once
+            once('off', 'switch', t=6.6)
+            d.rectangle([129, 163, 157, 189], fill=rgba((34, 30, 44)))
+            d.line([143, 163, 143, 189], fill=rgba((90, 64, 50)))
+            fxd['tension'] = 0.5
         d.rectangle([126, 190, 160, 196], fill=rgba(SNOW))
-        # doctor walks away to the left, the drawing in his hand
-        if t < 1.0:
-            x = 70
-            spr, _ = doctor(front='clip', prop='clip', mouth='smile')
-            spr = spr.transpose(FLIP)
+        if t < 3.4:                                   # walk away / stop, glance back / walk on
+            x = lerp(76, 20, t / 3.4)
+            spr = doctor(phase=(-x / 26.0) % 1, prop='bag')[0].transpose(FLIP)
+        elif t < 5.2:
+            x = 20
+            spr, _ = doctor(front='down', prop='bag', blink=False, bob=1 if (3.4 < t < 3.55 or 5.05 < t < 5.2) else 0)
+            if not 3.7 < t < 4.9:
+                spr = spr.transpose(FLIP)
         else:
-            x = lerp(70, -44, ease((t - 1.0) / 3.4))
-            spr, _ = doctor(phase=(t * 2.2) % 1, prop='bag', mouth='smile')
-            spr = spr.transpose(FLIP)
+            x = lerp(20, -44, (t - 5.2) / 1.8)
+            spr = doctor(phase=(-x / 26.0) % 1, prop='bag')[0].transpose(FLIP)
+        xs, step = 76, 0
+        while xs > x + 4:
+            d.rectangle([xs + 14, 253 + (step % 2) * 2, xs + 16, 253 + (step % 2) * 2], fill=(150, 150, 190, 180))
+            xs -= 7; step += 1
+        ground_shadow(img, x + 18, 252, 18, light_x=40)
         paste(img, spr, x, 252 - 64)
-        snowflakes(img, t, 77, 40, 8)
-        caption(img, "PATIENT : INTROUVABLE", 0.4, t, y=22, accent=FUR)
-        if t > 4.4:
-            ts = text_img("À SUIVRE...", (255, 255, 255), shadow=(22, 18, 36), scale=2)
-            if int((t - 4.4) * 3) % 2 == 0 or t > 5.2:
-                paste(img, ts, (W - ts.width) // 2, 92)
-        c1 = text_img("SCP-1048 : TRENNERDIOS", (60, 54, 80))
-        c2 = text_img("SCP WIKI - CC BY-SA 3.0", (60, 54, 80))
-        paste(img, c1, (W - c1.width) // 2, 286)
-        paste(img, c2, (W - c2.width) // 2, 298)
-        img = iris(img, t, 0.3, opening=True)
-        if t > self.dur - 0.7:
-            img = iris(img, t - (self.dur - 0.7), 0.7, opening=False, cx=143, cy=176)
-        return img
+        smoke(img, t, 170, 112, 10)
+        snow_layers(img, t, 77, dens=0.6)
+        caption(layer, "PATIENT : INTROUVABLE", 0.4, t, y=22, accent=FUR)
+        return img, None, layer, fxd
 
 
 SCENES = [E1, E2, E3, E4, E5, E6, E7]
 
+# transition at the end of each scene (len(SCENES) - 1): cross, wipe, door, black, flash
+TRANSITIONS = [("door", 0.8), ("wipe", 0.5), ("cross", 0.6), ("flash", 0.3), ("black", 0.8), ("cross", 0.7)]
+
+SOUND = {
+    "surface": ["snow", "tile", "wood", "wood", "stone", "wood", "snow"],
+    "ambience": ["wind", "hum", "hum", "hum", "muffled", "hum", "wind"],
+    "music": [(0, 0.4, "curious"), (2, 2.6, "silence"), (2, 5.6, "box"), (3, 4.55, "silence"),
+              (3, 5.2, "dark"), (6, 7.4, "cut")],
+    "root": 0,
+}
 
 META = {
     "title": "Dr Pixel - Épisode 20 : L'ourson du Site 24 (SCP-1048)",
     "file": "DrPixel-EP020-SCP-1048.mp4",
     "voice": "Charon",
+    "rev": 1,
     "tiktok_title": "Dr Pixel et l'ourson SCP-1048",
     "caption": ("Un petit ourson qui fait des câlins et des dessins... mais classé Keter 🧸 "
                 "Tu lui ferais confiance, toi ? "

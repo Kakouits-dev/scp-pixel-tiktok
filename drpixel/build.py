@@ -120,6 +120,8 @@ def build(ep_path, outdir):
             track[p:p + len(seg)] += seg
     vwav = os.path.join(tmp, "voice.wav")
     write_wav(vwav, track[:int(total * SR)])
+    if getattr(ep, "FORMAT", "") == "v3":
+        return build_v3(ep, scenes, track[:int(total * SR)], total, outdir, tmp)
     # video, one file per scene
     files = []
     for i, sc in enumerate(scenes):
@@ -156,6 +158,71 @@ def build(ep_path, outdir):
     open(os.path.join(outdir, "caption.txt"), "w", encoding="utf-8").write(ep.META["caption"])
     json.dump({"total": total, "scenes": [s.dur for s in scenes]}, open(os.path.join(outdir, "timing.json"), "w"))
     print(f"vidéo : {out} ({total:.1f} s)")
+    return out
+
+
+def build_v3(ep, scenes, voice, total, outdir, tmp):
+    """Format « horreur rétro » : caméra HD, calque de textes, post-traitement, transitions, bande-son."""
+    import fx
+    fx.reset()
+    surf = ep.SOUND.get("surface", [])
+    trans = list(getattr(ep, "TRANSITIONS", []))
+    trans += [("cross", 0.6)] * (len(scenes) - 1 - len(trans))
+    starts = list(np.cumsum([0.0] + [s.dur for s in scenes])[:-1])
+
+    def frame(i, t):
+        fx.set_now(i, t, surf[i] if i < len(surf) else "tile")
+        return fx.compose(scenes[i].frame(t))
+
+    silent = os.path.join(tmp, "video.mp4")
+    p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                          "-s", f"{W * SCALE}x{H * SCALE}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
+                          "-preset", "veryfast", "-crf", "17", "-tune", "animation", "-pix_fmt", "yuv420p", "-an", silent],
+                         stdin=subprocess.PIPE)
+    first = {}
+    for i, sc in enumerate(scenes):
+        for k in range(int(round(sc.dur * FPS))):
+            t = k / FPS
+            fr = frame(i, t)
+            if i < len(scenes) - 1:                       # end of the scene: transition to the next one
+                typ, T = trans[i]
+                half = T / 2 if typ in fx.TCOL else T
+                if t > sc.dur - half:
+                    if typ not in fx.TCOL and i + 1 not in first:
+                        first[i + 1] = frame(i + 1, 0.0)
+                    fr = fx.transition(fr, first.get(i + 1), typ, (t - (sc.dur - half)) / half)
+            if i > 0:                                     # start of the scene: fade in from the colour
+                typ, T = trans[i - 1]
+                if typ in fx.TCOL and t < T / 2:
+                    fr = fx.transition(fr, None, typ, 1 - t / (T / 2))
+            p.stdin.write(np.clip(fr, 0, 255).astype(np.uint8).tobytes())
+        print(f"scène {i + 1}/{len(scenes)} : {sc.dur:.2f} s")
+    p.stdin.close()
+    if p.wait() != 0:
+        raise RuntimeError("rendu vidéo échoué")
+    # soundtrack: voice (levelled) + music, ambience and effects recorded while drawing
+    rms = float(np.sqrt(np.mean(voice ** 2))) if len(voice) else 0.0
+    if rms > 1e-5:
+        voice = voice * (0.158 / rms)
+    bed, dry = fx.soundtrack(ep.SOUND, starts, [s.dur for s in scenes], sorted(set(
+        (a, b, c, d) for a, b, c, d in fx.EVENTS)), total)
+    mixw = os.path.join(tmp, "mix.wav")
+    write_wav(mixw, fx.mix_with_voice(voice, bed, dry))
+    name = ep.META.get("file", "DrPixel.mp4")
+    out = os.path.join(outdir, name)
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-i", mixw, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+         "-af", "loudnorm=I=-15:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest",
+         "-movflags", "+faststart", out])
+    t0 = 0.0
+    for i, sc in enumerate(scenes):
+        if i < 6:
+            run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t0 + sc.dur * 0.6:.2f}", "-i", out, "-frames:v", "1",
+                 "-vf", "scale=540:960", "-q:v", "3", os.path.join(outdir, f"apercu_{i + 1}.jpg")])
+        t0 += sc.dur
+    open(os.path.join(outdir, "caption.txt"), "w", encoding="utf-8").write(ep.META["caption"])
+    json.dump({"total": total, "scenes": [s.dur for s in scenes], "events": len(fx.EVENTS)},
+              open(os.path.join(outdir, "timing.json"), "w"))
+    print(f"vidéo : {out} ({total:.1f} s, format v3, {len(fx.EVENTS)} bruitages)")
     return out
 
 

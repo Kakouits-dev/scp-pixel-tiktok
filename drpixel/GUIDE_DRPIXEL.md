@@ -1,51 +1,87 @@
-# Guide des épisodes « Dr Pixel » (style validé par le propriétaire)
+# Guide des épisodes « Dr Pixel » — format v3 « horreur rétro » (validé par le propriétaire)
 
 Chaque épisode est un fichier Python `drpixel/episodes/epNNN.py` (NNN = numéro d'épisode sur 3 chiffres,
-le suivant dans la liste). Le pousser lance le workflow GitHub **« Rendu Dr Pixel »** (4 à 8 minutes) qui :
+le suivant dans la liste). Le pousser lance le workflow GitHub **« Rendu Dr Pixel »** (6 à 12 minutes) qui :
 génère la voix Gemini **Charon** d'un seul bloc, la cale scène par scène, rend la vidéo 1080×1920 à 30 i/s
-et la publie en release `dp-NNN` (ou `dp-NNN-rX` si `META["rev"] = X`) avec 6 images `apercu_*.jpg` :
+avec effets, transitions et bande-son, et la publie en release `dp-NNN` (ou `dp-NNN-rX` si `META["rev"] = X`)
+avec 6 images `apercu_*.jpg` :
 `https://github.com/alexandrebeaudin56530-ai/scp-pixel-tiktok/releases/download/<tag>/<META["file"]>`
 
-**Modèle de référence : `drpixel/episodes/ep003.py` (SCP-999).** Copie sa structure.
+**Modèle de référence : `drpixel/episodes/ep020.py` (SCP-1048).** Copie sa structure, son rythme et ses procédés,
+avec des décors, des personnages et des idées nouvelles pour chaque SCP. Les outils communs sont dans
+`drpixel/fx.py` (lis-le) ; `lib.py` = dessin pixel, `chars.py` = le docteur.
+Les anciens épisodes (ep003 à ep019, sans `FORMAT`) restent au format simple et ne sont plus des modèles.
 
 ## 1. Ce qu'un épisode doit définir
 
-- `SCENES` : liste de 5 à 8 classes de scène. Chacune a `dur` (durée minimale en secondes) et
-  `frame(self, t)` qui renvoie une image RGBA de 180×320 (agrandie ×6). La durée réelle est allongée
-  automatiquement pour suivre la voix : les animations doivent donc continuer proprement après leurs
-  événements (boucles d'attente), et les fermetures en iris doivent utiliser `self.dur`.
+- `FORMAT = "v3"` (obligatoire, active le nouveau rendu).
+- `SCENES` : 5 à 8 classes de scène. Chacune a `dur` (durée minimale) et `frame(self, t)` qui renvoie
+  **`(image, caméra, calque_textes, effets)`** :
+  - `image` : RGBA 180×320 (décor + personnages) ;
+  - `caméra` : `None` ou `(zoom, cx, cy)` en pixels natifs, zoom appliqué en haute définition (push-in lents 1 → 1,3) ;
+  - `calque_textes` : `new(W, H)` sur lequel on écrit les textes (jamais zoomés) ;
+  - `effets` : `{'tension': 0..1, 'vignette': 0..1}` (la tension ajoute l'aberration chromatique sur les bords).
+  La durée réelle d'une scène suit la voix (souvent 8 à 12 s) : découpe chaque scène en **plusieurs plans**
+  minutés (`if t < 2.6: ... elif t < 4.0: ...`) et termine par un plan qui tient proprement jusqu'à la fin.
+- `TRANSITIONS` : une par fin de scène (`len(SCENES) - 1`) : `("cross", 0.6)`, `("wipe", 0.5)`, `("door", 0.8)`
+  (fondu dans une lumière chaude), `("black", 0.8)`, `("flash", 0.3)`. Varie-les selon l'histoire.
+- `SOUND` : `surface` (sol par scène pour les pas : `snow`, `tile`, `wood`, `stone`), `ambience` par scène
+  (`wind`, `hum`, `muffled`, `rain`, `forest`, `none` ; `muffled` = tout étouffé sauf respiration et gouttes),
+  `music` = liste `(scène, t, style)` avec les styles `curious` (début), `silence`, `box` (moment mignon),
+  `dark` (mineur, basses lourdes), `cut` (coupure totale), et `root` (décalage de tonalité, change-le à chaque épisode).
 - `NARRATION` : **une entrée par scène**, `{"text": ..., "say": ...}` (`say` = ce qui est lu, facultatif).
-  Lis les numéros SCP lettre par lettre : `"S.C.P. neuf neuf neuf"`. Pas de `…`, `—` ni `:` dans le texte lu.
-  600 à 1 000 caractères au total, ton chaleureux avec une pointe d'humour et de mystère, tutoiement du spectateur.
+  Numéros SCP lus chiffre par chiffre : `"S.C.P. un zéro quatre huit"`. Pas de `…`, `—` ni `:` dans le texte lu.
+  600 à 1 000 caractères au total, ton chaleureux avec une pointe d'humour et de mystère, tutoiement.
   La dernière phrase invite à s'abonner.
 - `META` : `title`, `file` (`DrPixel-EPNNN-SCP-XXX.mp4`), `voice: "Charon"`, `tiktok_title` (court),
   `caption` (accroche + question + hashtags + crédit obligatoire `· SCP-XXX par <auteur>, scpwiki.com, CC BY-SA 3.0`).
 
 ## 2. Le docteur : toujours le même
 
-Utilise **uniquement** `doctor(...)` et `portrait(...)` de `drpixel/chars.py`, sans modifier leur dessin :
-blouse blanche, tenue verte, miroir frontal, lunettes, moustache, stéthoscope, croix rouge.
-Poses : `front`/`back` = `down`, `steth`, `point`, `clip`, `coffee`, `wave`, `thumb`, `stretch`, `cast` ;
-`phase` (marche), `run=True` (course), `prop` = `bag`, `steth`, `pen`, `clip`, `coffee` ; `mouth` = `neutral`,
-`smile`, `open`, `yawn` ; `blink`, `stains`. `portrait(brow, blink, mouth, glint, bubble)` pour les gros plans.
-Les autres personnages (créatures, gardes, scientifiques…) sont dessinés dans l'épisode avec la même méthode :
-formes simples + `outline()`, palette `P` de `lib.py`.
+Dessine-le **uniquement** avec `fx.doctor(...)` (même dessin que `chars.doctor`, avec les pas sonores
+automatiques) et `portrait(...)` de `chars.py`, sans modifier leur apparence. Poses : `front`/`back` = `down`,
+`steth`, `point`, `clip`, `coffee`, `wave`, `thumb`, `stretch`, `cast` ; `phase` (marche : `phase = x / 26` pour
+que les pieds ne glissent pas), `prop` = `bag`, `steth`, `pen`, `clip`, `coffee` ; `mouth` = `neutral`, `smile`,
+`open`, `yawn` ; `blink` (`fx.auto_blink(t)`), `bob` (petit tassement d'1 px à l'arrêt et au départ = anticipation
+et inertie). `portrait(brow='raise'|'frown'|'neutral', mouth, blink, glint, bubble='?'|'!')` pour les émotions :
+surpris, inquiet, content. Le SCP et les autres personnages sont dessinés dans l'épisode (formes + `outline()`),
+avec des micro-animations (clignement, tête qui penche).
 
 ## 3. Direction artistique (obligatoire)
 
-- Pixel art net à pixels constants (dessin en 180×320). Un plan rapproché se fait en recadrant puis en agrandissant
-  **×2 l'image entière** (`img.crop(...).resize((W, H), Image.NEAREST)`), jamais un seul personnage.
-- **Décors nouveaux à chaque épisode**, adaptés à l'histoire ; ne réutilise pas ceux d'un épisode précédent.
-- Chaque plan a des animations secondaires (lumières, particules, pluie, brouillard, objets qui bougent).
-- Varie les plans : plan large, travelling (`camera` qui suit), plan rapproché ×2, gros plan `portrait`.
-- Transitions rétro : `iris()` à l'ouverture et à la fermeture ; flash blanc pour une coupure brusque.
-- Textes à l'écran avec `caption()` (≤ 28 caractères, police pixel, majuscules accentuées) ;
-  ouverture avec le titre « DR PIXEL » + « ÉPISODE N » ; dernière scène avec « À SUIVRE... » et le crédit SCP.
-- Pour un SCP effrayant : suggérer sans montrer (ombres, silhouettes, coupures de lumière), pas de gore.
+- Pixel art net, palette limitée par scène, dégradés tramés (`dither_grad`). Le rendu évite déjà noir et blanc purs.
+- **Décors nouveaux à chaque épisode**, adaptés au SCP. Éclairage qui raconte : lumière froide dehors, néons qui
+  clignotent dedans, une seule ampoule qui oscille dans le lieu le plus inquiétant ; ombres au sol
+  (`fx.ground_shadow` avec `light_x`), halos (`glow`), reflets.
+- Rien n'est statique : neige ou poussière en parallaxe (`fx.snow_layers`), fumée (`fx.smoke`), affiches qui
+  frémissent, écrans CRT (`fx.crt`, `fx.magnetic`, horodatage qui défile), cœurs et notes en cloche (`fx.bell_float`).
+- Cinématographie : plan large d'ouverture (isolement), plan de coupe ×3 (`fx.crop2`) sur un détail, plan subjectif,
+  travelling avec premier plan en parallaxe, jump cuts pour accélérer les marches, gros plans `portrait` en silence
+  avant une rencontre, **contre-plongée** pour la révélation menaçante, push-in lent sur le visage du docteur,
+  tremblement bref (`fx.shake`) sur un choc.
+- **Montrer, ne pas dire** : la menace passe par une ombre, un objet, une lumière qui s'éteint, une ombre qui ne
+  correspond pas à la pose, un mouvement saccadé (pose mise à jour 5 fois par seconde)… pas par un gros texte.
+- Pour un SCP effrayant : suggérer sans montrer (silhouettes, coupures de lumière, yeux dans le noir), **aucun gore**,
+  rien de sexuel, aucune allusion à des enfants ou bébés blessés.
+- Textes avec `fx.caption(calque, texte, t_début, t, y=22 ou 286, accent=..., glitch=True pour les alertes rouges)` :
+  28 caractères maximum, majuscules accentuées (pas de `Ù`), bip par lettre. Ouverture : « DR PIXEL » + « ÉPISODE N »
+  sur le calque. Fin : **chute** (une lumière s'éteint, le docteur se retourne…), coupe au noir, puis
+  `fx.typewriter(calque, "À SUIVRE...", t, t)` et le crédit `SCP-XXX : AUTEUR` / `SCP WIKI - CC BY-SA 3.0`.
 
-## 4. Vérifier avant de pousser
+## 4. Son
+
+- Les pas viennent seuls de `fx.doctor(phase=...)` selon `SOUND["surface"]`.
+- Bruitages ponctuels dans les scènes : `fx.once("clé", "type", t=instant)` (une seule fois) ou `fx.ev("type")`.
+  Types : voir `fx.SFX_KINDS` (creak, thud, slam, scurry, chime, whisper, boing, hop, boop, paper, hit, drip, clank,
+  reveal, static, crt, switch, buzz, breath, key...).
+- Arc musical type : `curious` au début, `silence` net au moment clé, `box` si moment mignon, `hit` sur la
+  révélation de la classe, `dark` pour la fin, `cut` à la coupe au noir finale. La voix reste au premier plan
+  (la musique baisse automatiquement sous la voix).
+
+## 5. Vérifier avant de pousser
 
 ```
 cd drpixel && DRY_RUN=1 python3 build.py episodes/epNNN.py /tmp/essai
 ```
-(voix remplacée par du silence), puis regarde `/tmp/essai/apercu_*.jpg` avec l'outil Read.
+(voix remplacée par du silence, 3 à 5 minutes), puis regarde `/tmp/essai/apercu_*.jpg` et quelques images extraites
+avec ffmpeg aux moments chargés. `timing.json` donne la durée des scènes et le nombre de bruitages (au moins 100).
