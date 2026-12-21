@@ -198,6 +198,27 @@ def caption(layer, s, t_in, t, y=22, col=(244, 242, 236), box=(22, 18, 36), acce
         layer.paste(Image.fromarray(a))
 
 
+def warning_card(layer, lines, t, t_end=2.4):
+    """Content warning shown at the very start of an episode (draw it on the TEXT LAYER of scene 1).
+    lines: 1 to 3 short lines (28 characters max), e.g. ("SCÈNES CHOQUANTES",).
+    Returns True while the card covers the screen (the scene can skip its own drawing)."""
+    if t >= t_end:
+        return False
+    d = DR(layer)
+    d.rectangle([0, 0, W, H], fill=(10, 8, 14, 255))
+    k = ease_out(t / 0.3)
+    once('warn', 'reveal', t=0.0)
+    ti = text_img("AVERTISSEMENT", (226, 58, 70), shadow=(40, 10, 16), scale=2)
+    paste(layer, ti, (W - ti.width) // 2, int(lerp(96, 110, k)))
+    d.rectangle([20, 140, W - 20, 141], fill=(226, 58, 70, int(255 * k)))
+    for i, s in enumerate(lines):
+        c = text_img(s, (236, 232, 226), shadow=(22, 18, 36))
+        paste(layer, c, (W - c.width) // 2, 152 + 14 * i)
+    if t > t_end - 0.4:
+        d.rectangle([0, 0, W, H], fill=(10, 8, 14, int(255 * (t - (t_end - 0.4)) / 0.4)))
+    return True
+
+
 def typewriter(layer, s, t_in, t, y=140, cps=7, col=(236, 232, 226), scale=2):
     """Typed title on black (« À SUIVRE... »): a mechanical key sound per letter, blinking cursor."""
     if t < t_in:

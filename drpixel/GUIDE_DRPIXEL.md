@@ -61,8 +61,18 @@ avec des micro-animations (clignement, tête qui penche).
   tremblement bref (`fx.shake`) sur un choc.
 - **Montrer, ne pas dire** : la menace passe par une ombre, un objet, une lumière qui s'éteint, une ombre qui ne
   correspond pas à la pose, un mouvement saccadé (pose mise à jour 5 fois par seconde)… pas par un gros texte.
-- Pour un SCP effrayant : suggérer sans montrer (silhouettes, coupures de lumière, yeux dans le noir), **aucun gore**,
-  rien de sexuel, aucune allusion à des enfants ou bébés blessés.
+- Pour un SCP effrayant : par défaut, suggérer sans montrer (silhouettes, coupures de lumière, yeux dans le noir).
+- **Contenus sensibles (règles assouplies par le propriétaire le 21/12/2026), sans en abuser :**
+  - Les SCP avec des enfants sont acceptés. Jamais rien de sexuel ; si un enfant est blessé, c'est hors champ.
+  - Les scènes choquantes ou un peu de gore sont permis avec modération, stylisés en pixel art, sans complaisance.
+    Le sang visible réduit la diffusion TikTok (fil « Pour toi ») : à garder rare et bref.
+  - Automutilation : le SCP peut être traité, mais le geste n'est **jamais montré ni décrit** (ni méthode, ni outil,
+    ni blessure visible). On l'évoque par la narration et une ellipse (coupe au noir, regard du docteur).
+  - Dans tous ces cas, l'épisode s'ouvre sur un **carton d'avertissement** d'environ 2,4 s avant le titre :
+    dans la scène 1, `if fx.warning_card(calque, ("SCÈNES CHOQUANTES",), t): return image_noire, None, calque, {}`
+    puis décaler le reste de la scène de 2,4 s. Le carton remplace le début de la scène, pas la narration :
+    prévoir que la voix commence pendant ou juste après le carton.
+  - Toujours exclu : tout contenu sexuel.
 - Textes avec `fx.caption(calque, texte, t_début, t, y=22 ou 286, accent=..., glitch=True pour les alertes rouges)` :
   28 caractères maximum, majuscules accentuées (pas de `Ù`), bip par lettre. Ouverture : « DR PIXEL » + « ÉPISODE N »
   sur le calque. Fin : **chute** (une lumière s'éteint, le docteur se retourne…), coupe au noir, puis
