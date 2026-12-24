@@ -9,7 +9,8 @@ avec 6 images `apercu_*.jpg` :
 
 **Modèle de référence : `drpixel/episodes/ep020.py` (SCP-1048).** Copie sa structure, son rythme et ses procédés,
 avec des décors, des personnages et des idées nouvelles pour chaque SCP. Les outils communs sont dans
-`drpixel/fx.py` (lis-le) ; `lib.py` = dessin pixel, `chars.py` = le docteur.
+`drpixel/fx.py` (lis-le) ; `lib.py` = dessin pixel, `chars.py` = le docteur en pied et les agents,
+`face.py` = son visage, `sculpt.py` = volumes en pixel art (pour le SCP).
 Les anciens épisodes (ep003 à ep019, sans `FORMAT`) restent au format simple et ne sont plus des modèles.
 
 ## 1. Ce qu'un épisode doit définir
@@ -38,14 +39,38 @@ Les anciens épisodes (ep003 à ep019, sans `FORMAT`) restent au format simple e
 
 ## 2. Le docteur : toujours le même
 
-Dessine-le **uniquement** avec `fx.doctor(...)` (même dessin que `chars.doctor`, avec les pas sonores
-automatiques) et `portrait(...)` de `chars.py`, sans modifier leur apparence. Poses : `front`/`back` = `down`,
+Son apparence (refaite le 24/12/2026 à la demande du propriétaire) est définie dans `chars.py` et `face.py`.
+Ne la modifie pas et ne le redessine jamais dans un épisode : utilise uniquement ces trois fonctions.
+
+**En pied : `fx.doctor(...)`** (pas sonores et respiration automatiques). Poses : `front`/`back` = `down`,
 `steth`, `point`, `clip`, `coffee`, `wave`, `thumb`, `stretch`, `cast` ; `phase` (marche : `phase = x / 26` pour
 que les pieds ne glissent pas), `prop` = `bag`, `steth`, `pen`, `clip`, `coffee` ; `mouth` = `neutral`, `smile`,
-`open`, `yawn` ; `blink` (`fx.auto_blink(t)`), `bob` (petit tassement d'1 px à l'arrêt et au départ = anticipation
-et inertie). `portrait(brow='raise'|'frown'|'neutral', mouth, blink, glint, bubble='?'|'!')` pour les émotions :
-surpris, inquiet, content. Le SCP et les autres personnages sont dessinés dans l'épisode (formes + `outline()`),
-avec des micro-animations (clignement, tête qui penche).
+`open`, `yawn` ; `blink` (`fx.auto_blink(t)`), `bob` (petit tassement d'1 px à l'arrêt et au départ).
+`rim=((255, 80, 60), 'droite')` pose un liseré de lumière sur son bord (alarme, néon, lampe) pour l'accrocher au décor ;
+`fx.rim_light(sprite, couleur, côté)` fait pareil pour les autres personnages.
+
+**De près : `fx.closeup(image_de_la_scène, t_du_plan, mood, ...)`**, à utiliser pour TOUS les passages où on voit son
+visage (c'est lui, le « portrait » en gros plan). Il rend un plan complet : décor de la scène flou derrière, lumière sur
+son visage, respiration, clignements, regard, tremblements, sueur. Exemples dans `ep020.py` et `ep026.py`.
+
+- `mood` : `calme`, `curieux`, `content`, `rire`, `pensif`, `inquiet`, `surpris`, `peur`, `terreur`, `effort`,
+  `determine`, `soulage` ; `to=` et `k=` (0 à 1) font passer d'une humeur à l'autre, c'est là que le plan vit.
+- `light` : `jour`, `neon`, `chaud`, `froid`, `rouge`, `ecran`, `dessous`, `nuit`, `contre` (accorde-la à la scène) ; `dim` = néon qui faiblit.
+- `shot` : `poitrine`, `gros`, `tres_gros`, `yeux`. Varie-les, et varie l'angle : `yaw` (.62 trois quarts droite, 0 face à
+  nous, -.62 gauche), `pitch`. Il peut tourner la tête en cours de plan : les yeux partent d'abord, la tête suit.
+- `look=(x, y)` dirige son regard ; `reflect=image` fait apparaître le SCP **dans ses lunettes** (très fort, à garder pour
+  un moment clé) ; `glint=0..1` fait passer un éclat sur ses verres ; `bubble='!'` ou `'?'`.
+- Prévois 2 à 4 passages de ce genre par épisode, 1 à 3 s chacun, avec un changement d'expression dans chacun.
+- Fais évoluer `yaw`, `pitch`, `k` **par paliers** (`round(k * 4) / 4`) : c'est plus rétro, et chaque nouvelle pose coûte
+  environ une seconde de calcul. Pour la caméra, centre le zoom sur le visage : `(zoom, 92, 160)`.
+
+**Buste simple : `chars.portrait(...)`** (`brow`, `mouth`, `blink`, `glint`, `bubble`), 100 px de large, à poser soi-même
+quand il partage l'écran avec autre chose.
+
+Le SCP et les autres personnages sont dessinés dans l'épisode (formes + `outline()`), avec des micro-animations
+(clignement, tête qui penche). Pour qu'ils soient au niveau du docteur : `sculpt.sculpture(...)` transforme des volumes
+simples en pixel art éclairé (pierre, métal, chair, avec ombres et contre-plongée réelle, voir la statue de `ep026.py`), et
+`chars.agent(...)` donne des agents de la Fondation animés comme lui (visage : `face.visage(perso=face.AGENT, ...)`).
 
 ## 3. Direction artistique (obligatoire)
 
@@ -56,7 +81,7 @@ avec des micro-animations (clignement, tête qui penche).
 - Rien n'est statique : neige ou poussière en parallaxe (`fx.snow_layers`), fumée (`fx.smoke`), affiches qui
   frémissent, écrans CRT (`fx.crt`, `fx.magnetic`, horodatage qui défile), cœurs et notes en cloche (`fx.bell_float`).
 - Cinématographie : plan large d'ouverture (isolement), plan de coupe ×3 (`fx.crop2`) sur un détail, plan subjectif,
-  travelling avec premier plan en parallaxe, jump cuts pour accélérer les marches, gros plans `portrait` en silence
+  travelling avec premier plan en parallaxe, jump cuts pour accélérer les marches, gros plans `fx.closeup` en silence
   avant une rencontre, **contre-plongée** pour la révélation menaçante, push-in lent sur le visage du docteur,
   tremblement bref (`fx.shake`) sur un choc.
 - **Montrer, ne pas dire** : la menace passe par une ombre, un objet, une lumière qui s'éteint, une ombre qui ne

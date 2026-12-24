@@ -10,9 +10,11 @@ fx.caption() (bip par lettre). La musique et les ambiances se décrivent dans SO
 """
 import math
 import numpy as np
-from PIL import Image, ImageDraw
-from lib import W, H, SCALE, OUT, P, new, outline, paste, lerp, clamp, ease, ease_out, mix, glow, text_img, rgba, DR, rng
+from PIL import Image, ImageDraw, ImageFilter
+from lib import (W, H, SCALE, OUT, P, BAYER, new, outline, paste, lerp, clamp, ease, ease_out, mix, glow, text_img, rgba, DR, rng,
+                 dither_grad)
 from chars import doctor as _doctor
+import face
 
 # ============================================================ sound events (filled while frames are drawn)
 EVENTS = []          # (scene, t, kind, param)
@@ -41,16 +43,33 @@ def once(key, kind, p=None, t=None):
         ev(kind, p, t)
 
 
-def doctor(phase=None, surface=None, **kw):
-    """chars.doctor (unchanged drawing); while walking (phase), every foot contact makes a footstep sound
-    matching the floor (SOUND['surface'] of the scene, or `surface`: snow, tile, wood, stone)."""
+def doctor(phase=None, surface=None, rim=None, **kw):
+    """chars.doctor; while walking (phase), every foot contact makes a footstep sound matching the floor
+    (SOUND['surface'] of the scene, or `surface`: snow, tile, wood, stone). À l'arrêt, il respire tout seul.
+    rim = (couleur, côté[, force]) : liseré de lumière sur un bord ('gauche', 'droite' ou 'haut'), pour l'accrocher
+    à l'éclairage de la scène (alarme rouge, néon, lampe...)."""
     if phase is not None:
         s = int(math.floor(phase * 2))
         k = (CUR['scene'], 'doc')
         if k in _state and _state[k] != s:
             ev('step', surface or CUR['surface'])
         _state[k] = s
-    return _doctor(phase=phase, **kw)
+    elif 'breath' not in kw and not kw.get('bob'):
+        kw['breath'] = int(math.sin(CUR['t'] * 2 * math.pi * .38) > .25)
+    spr, main = _doctor(phase=phase, **kw)
+    return (rim_light(spr, *rim) if rim else spr), main
+
+
+def rim_light(spr, col, cote='droite', force=.8):
+    """Liseré de lumière d'un pixel sur le bord d'un personnage (n'importe quel sprite cerné de noir)."""
+    dx, dy = {'droite': (1, 0), 'gauche': (-1, 0), 'haut': (0, -1)}[cote]
+    a = np.array(spr).astype(np.float32)
+    op = a[:, :, 3] > 0
+    cerne = op & (a[:, :, :3].sum(2) < 110)
+    dehors = ~op | (cerne & (~np.roll(op, (-dy, -dx), (0, 1)) | ~np.roll(op, (1, 0), (0, 1)) | ~np.roll(op, (-1, 0), (0, 1))))
+    bord = op & ~cerne & np.roll(dehors, (-dy, -dx), (0, 1))
+    a[bord, :3] = a[bord, :3] * (1 - force) + np.array(col[:3], np.float32) * force
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
 # ============================================================ drawing helpers
@@ -234,6 +253,92 @@ def typewriter(layer, s, t_in, t, y=140, cps=7, col=(236, 232, 226), scale=2):
     paste(layer, ts, x0, y)
     if n < len(s) or int(t * 3) % 2 == 0:
         DR(layer).rectangle([x0 + ts.width + 2, y + 6, x0 + ts.width + 8, y + 20], fill=rgba(col))
+
+
+# ============================================================ gros plans sur le visage du docteur
+CADRES = {'poitrine': (42, 84, 146), 'gros': (62, 86, 168), 'tres_gros': (86, 80, 178), 'yeux': (108, 84, 172)}
+
+
+def backdrop(img, flou=4.0, dark=0.62, zoom=1.5, cx=W / 2, cy=150, niveaux=14):
+    """Le décor de la scène vu flou derrière un visage : agrandi, adouci puis re-tramé, donc toujours en pixel art."""
+    w, h = W / zoom, H / zoom
+    x0, y0 = clamp(cx - w / 2, 0, W - w), clamp(cy - h / 2, 0, H - h)
+    b = img.convert("RGB").resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + w, y0 + h)).filter(ImageFilter.GaussianBlur(flou))
+    a = np.array(b).astype(np.float32) * dark / 255.0 * (niveaux - 1)
+    th = BAYER[np.arange(H) % 4][:, np.arange(W) % 4][:, :, None]
+    a = np.clip(np.floor(a + th), 0, niveaux - 1) / (niveaux - 1) * 255
+    return Image.fromarray(a.astype(np.uint8)).convert("RGBA")
+
+
+def _paupiere(t, graine, periode):
+    """Clignement en quatre images : mi-clos, fermé, fermé, mi-clos."""
+    n = int(t / periode)
+    at = (n + .25 + .5 * rng(graine * 31 + n).random()) * periode
+    u = (t - at) * 30
+    return 1.0 if not 0 <= u < 5 else (.45 if u < 1 or u >= 4 else 0.0)
+
+
+def closeup(decor, t, mood='calme', to=None, k=0.0, light='neon', shot='gros', yaw=.62, pitch=0.0, roll=0.0,
+            look=None, blink=True, dim=1.0, sweat=None, reflect=None, glint=None, bubble=None, bubble_t=0.0,
+            x=0, y=0, seed=1, derive=1.0, fond=None, **reglages):
+    """Plan complet sur le visage du docteur (180x320), à utiliser pour TOUS les passages où on le voit de près.
+    Il respire, cligne, bouge les yeux, tremble quand il a peur, et reçoit la lumière de la scène.
+
+    decor    image de la scène en cours (elle devient le fond flou), ou None pour un fond sombre
+    t        temps du plan (repartir de 0 au début du plan)
+    mood     face.HUMEURS : calme, curieux, content, rire, pensif, inquiet, surpris, peur, terreur, effort, determine, soulage
+    to, k    humeur d'arrivée et progression 0..1 (le visage se transforme)
+    light    face.LUMIERES : jour, neon, chaud, froid, rouge, ecran, dessous, nuit, contre ; ou un dict de réglages
+    shot     'poitrine', 'gros', 'tres_gros', 'yeux' ; ou (échelle, x du visage, y du visage)
+    yaw      .62 = trois quarts droite, 0 = face à nous, -.62 = trois quarts gauche ; pitch > 0 lève la tête ; roll la penche
+    look     (x, y) direction du regard en radians, ou None pour des petits mouvements naturels
+    dim      intensité de la lumière (la faire varier = néon qui faiblit, 0.15 = presque noir)
+    reflect  image RGBA reflétée dans ses lunettes (le SCP en face de lui)
+    glint    0..1 : un éclat traverse ses verres (yeux cachés au passage) ; bubble '!' ou '?' apparaît à bubble_t
+    blink    True (naturel), False (il fixe) ou 0..1 (paupières pilotées par la scène) ; derive 0 = tête immobile"""
+    h = face.humeur(mood, to, k)
+    tremble, souffle = h.pop('tremble'), h.pop('souffle')
+    L = dict(face.LUMIERES[light] if isinstance(light, str) else light)
+    L['ambiance'] = L['ambiance'] * dim; L['force'] = L['force'] * dim
+    L['contre'] = tuple((a, c, f * min(1.0, dim + .15)) for a, c, f in L['contre'])
+    sc, ox, oy = CADRES[shot] if isinstance(shot, str) else shot
+    if yaw < 0 and isinstance(shot, str):
+        ox = W - ox
+    # vie du visage : légère dérive de la tête, saccades du regard, clignements, souffle, frissons
+    if derive:
+        yaw += round(math.sin(t * .8 + seed) * 1.3 * derive) * .035
+        pitch += round(math.sin(t * .57 + seed * 2.1) * 1.2 * derive) * .028
+    if look is None:
+        n = int(t / .85 + seed * .3); r = rng(seed * 77 + n)
+        look = (r.choice((-.16, 0, 0, .12)) * (1.4 if tremble else 1), r.choice((-.06, 0, 0, .06)))
+    lid = h['paupieres'] * (_paupiere(t, seed, 3.4 if tremble < .5 else 4.6) if blink is True else 1.0)
+    if not isinstance(blink, bool):
+        lid = h['paupieres'] * float(blink)
+    if tremble > .5:
+        look = (look[0] + math.sin(t * 47) * .018, look[1] + math.cos(t * 39) * .014)
+    h['paupieres'] = lid
+    dx = round(math.sin(t * 83) * .75) if tremble > .5 else 0
+    dy = round(math.sin(t * 2 * math.pi * souffle) * (1.0 if souffle < .7 else 1.6))
+    if sweat is None:
+        sweat = .24 + t * .22 if tremble > .5 else 0.0
+    if glint is not None:
+        L['eclat'] = lerp(-.75, .75, glint); L['voile'] = .85 * math.sin(clamp(glint) * math.pi) ** 2
+    h.update(L); h.update(reglages)
+    v = face.visage(scale=sc, h=H + 6, ox=ox, oy=oy, yaw=yaw, pitch=pitch, roll=roll, regard=look, sueur=sweat, reflet=reflect, **h)
+    if fond is not None:
+        img = fond.copy()
+    elif decor is not None:
+        img = backdrop(decor, dark=.62 * clamp(dim, .2, 1.0))
+    else:
+        o, c = L['teinte'] or ((.5, .5, .6), (1, 1, 1))
+        img = dither_grad(W, H, [(0, tuple(int(26 * q) for q in o)), (.55, tuple(int(66 * q * dim) for q in c)), (1, tuple(int(30 * q) for q in o))], 9)
+    paste(img, v, x + dx, y + dy)
+    if bubble and t >= bubble_t:
+        b = face.bulle(bubble, clamp((t - bubble_t) / .22))
+        bx = clamp(ox + (1.32 if yaw >= 0 else -1.32) * sc - 20, 4, W - 44)
+        by = max(40, oy - 2.05 * sc) + round(math.sin((t - bubble_t) * 5))
+        paste(img, b.transpose(Image.FLIP_LEFT_RIGHT) if yaw < 0 and bubble != '?' else b, bx, by)
+    return img
 
 
 # ============================================================ video post-processing (1080x1920)

@@ -8,9 +8,11 @@ import numpy as np
 from PIL import Image, ImageDraw
 from lib import *
 from lib import BAYER
-from chars import portrait, limb
+from chars import agent
+from sculpt import sculpture, facettes, tige, tourner, rampe
+import face
 import fx
-from fx import doctor, caption, typewriter, once, auto_blink, ground_shadow, snow_layers, smoke, crop2, shake, crt
+from fx import doctor, caption, typewriter, once, auto_blink, ground_shadow, snow_layers, smoke, crop2, shake, crt, closeup
 
 FORMAT = "v3"
 
@@ -39,89 +41,108 @@ def _sfx(kind, p=None):
 fx.sfx = _sfx
 
 
-# ============================================================ the sculpture
-POSES = {   # each arm: shoulder, elbow, hand (unit coordinates, feet at y=96, it faces left)
-    'rest': (((17, 42), (11, 56), (13, 70)), ((44, 40), (50, 54), (47, 69))),
-    'reach': (((17, 42), (5, 40), (-7, 32)), ((44, 40), (50, 54), (47, 69))),
-    'grab': (((17, 42), (4, 38), (-8, 26)), ((44, 40), (24, 46), (-6, 36))),
-    'up': (((17, 42), (4, 28), (8, 10)), ((44, 40), (56, 28), (52, 10))),
-}
-OX = 14
+# ============================================================ the sculpture (concrete, rebar, spray paint)
+# Units: 10 of them = its height, feet at y = 0, it faces the left of the picture. See sculpt.py.
+STONE, IRON, PAINT_T, PAINT_O, HOLE = range(1, 6)
+PAL = {STONE: [(38, 34, 46), (68, 64, 74), (102, 98, 104), (140, 136, 134), (178, 174, 164), (210, 206, 192)],
+       IRON: [(34, 18, 26), (70, 38, 36), (116, 64, 46), (158, 96, 62), (198, 138, 92)],
+       PAINT_T: [(18, 38, 50), (34, 74, 84), (58, 118, 122), (90, 162, 160), (142, 202, 194)],
+       PAINT_O: [(54, 26, 30), (106, 52, 40), (164, 86, 50), (212, 124, 66), (240, 170, 110)],
+       HOLE: [(8, 6, 12), (14, 10, 18)]}
+GRAIN = {STONE: .13, PAINT_T: .12, PAINT_O: .14, IRON: .10}
+POSES = {   # each arm: shoulder, elbow, hand
+    'rest': (((-1.40, 5.45, .2), (-2.05, 3.7, .30), (-1.80, 1.95, .75)), ((1.45, 5.55, .1), (2.15, 3.8, .1), (1.85, 2.15, .55))),
+    'reach': (((-1.40, 5.45, .3), (-2.7, 5.6, .9), (-4.0, 6.4, 1.3)), ((1.45, 5.55, .1), (2.15, 3.8, .1), (1.85, 2.15, .55))),
+    'grab': (((-1.40, 5.45, .3), (-2.7, 5.8, .9), (-4.0, 7.0, 1.3)), ((1.45, 5.55, .5), (-.6, 5.0, 1.7), (-3.7, 5.9, 2.0))),
+    'up': (((-1.40, 5.45, .3), (-2.8, 6.9, .7), (-2.3, 8.8, 1.1)), ((1.45, 5.55, .3), (2.8, 6.9, .7), (2.3, 8.8, 1.1)))}
+AX, AY = 62, 106                                          # anchor (centre, feet) in the 120 x 110 unit canvas
 
 
-@lru_cache(maxsize=64)
-def statue(s=1.0, pose='rest', back=False):
-    """Rough humanoid block of poured concrete held by rebar. Returns outlined RGBA, feet on the last row but one."""
-    w, h = int(74 * s) + 2, int(98 * s) + 2
-    img = new(w, h); d = ImageDraw.Draw(img)
-
-    def q(pts):
-        return [((x + OX) * s, y * s) for x, y in pts]
-
-    def bar(pts, wd=2.0, col=RUST):
-        d.line(q(pts), fill=rgba(col), width=max(1, int(round(wd * s))), joint='curve')
-
-    def arm(a):
-        bar(a, 2.4)
-        (x0, y0), (x1, y1), (x2, y2) = a
-        mx, my = (x1 * 0.7 + x2 * 0.3), (y1 * 0.7 + y2 * 0.3)
-        d.polygon(q([(mx - 4, my - 3), (mx + 2, my - 5), (mx + 5, my + 1), (mx + 1, my + 5), (mx - 4, my + 3)]), fill=rgba(CONC))
-        ang = math.atan2(y2 - y1, x2 - x1)
-        for k in (-0.55, 0.0, 0.5):                       # three bent rods instead of fingers
-            ex, ey = x2 + math.cos(ang + k) * 6, y2 + math.sin(ang + k) * 6
-            bar([(x2, y2), (ex, ey), (ex + math.cos(ang + k + 1.0) * 3, ey + math.sin(ang + k + 1.0) * 3)], 1.2, (150, 92, 62))
-    A = POSES[pose]
-    arm(A[1])
-    for pts in ([(24, 14), (21, 4), (24, 1)], [(31, 12), (33, 2)], [(37, 14), (43, 6), (46, 8)]):
-        bar(pts, 1.4)
-    bar([(26, 38), (25, 32)], 3); bar([(34, 38), (35, 32)], 3)
-    d.polygon(q([(20, 74), (29, 74), (28, 96), (15, 96), (16, 88)]), fill=rgba(CONC))
-    d.polygon(q([(31, 74), (41, 74), (44, 86), (46, 96), (32, 96)]), fill=rgba(CONC))
-    d.polygon(q([(16, 38), (30, 35), (45, 37), (47, 54), (41, 76), (19, 76), (13, 55)]), fill=rgba(CONC))
-    d.polygon(q([(19, 16), (33, 11), (43, 18), (41, 33), (26, 36), (17, 27)]), fill=rgba(CONC_L))
-    arr = np.array(img).astype(np.float32)
-    m = arr[:, :, 3] > 0
-    r = np.random.RandomState(173)
-    cell = max(1, int(round(s)))
-    n1 = r.uniform(0.86, 1.1, (h // cell + 1, w // cell + 1))
-    n1 = np.repeat(np.repeat(n1, cell, 0), cell, 1)[:h, :w]
-    big = max(2, int(7 * s))
-    n2 = r.uniform(0.86, 1.08, (h // big + 1, w // big + 1))
-    n2 = np.repeat(np.repeat(n2, big, 0), big, 1)[:h, :w]
-    side = np.interp(np.arange(w) / s, [OX + 12, OX + 26, OX + 48], [1.12, 1.0, 0.62])[None, :]
-    arr[:, :, :3] = np.clip(arr[:, :, :3] * (n1 * n2 * side)[:, :, None], 0, 255)
-    img = Image.fromarray(arr.astype(np.uint8)); d = ImageDraw.Draw(img)
-    lay = new(w, h); ld = ImageDraw.Draw(lay)
-    # faded spray paint: one band on the head, a crooked cross on the chest, drips
-    ld.polygon(q([(16, 24), (43, 19), (42, 24), (17, 30)]), fill=rgba(TEAL, 190))
-    for x, l in ((21, 7), (28, 10), (36, 6)):
-        ld.line(q([(x, 26), (x, 26 + l)]), fill=rgba(TEAL, 170), width=max(1, int(s)))
-    if not back:
-        ld.line(q([(22, 44), (38, 58)]), fill=rgba(ORANGE, 190), width=max(1, int(2.5 * s)))
-        ld.line(q([(38, 45), (24, 59)]), fill=rgba(ORANGE, 160), width=max(1, int(2.5 * s)))
-        ld.line(q([(33, 54), (33, 68)]), fill=rgba(ORANGE, 150), width=max(1, int(s)))
-    la = np.array(lay); la[~m] = 0
-    keep = r.rand(h // cell + 1, w // cell + 1) > 0.2
-    keep = np.repeat(np.repeat(keep, cell, 0), cell, 1)[:h, :w]
-    la[~keep] = 0
-    img.alpha_composite(Image.fromarray(la)); d = ImageDraw.Draw(img)
-    dark = rgba((44, 38, 44))
-    if not back:                                          # no face: two uneven drill holes and a crack
-        for x, y, k in ((22.5, 24, 2.3), (33, 22.5, 1.5)):
-            d.ellipse([(x - k + OX) * s, (y - k) * s, (x + k + OX) * s, (y + k) * s], fill=rgba((14, 10, 16)))
-        d.line(q([(28, 12), (27, 18), (29, 23), (26, 29), (28, 35)]), fill=dark, width=max(1, int(0.7 * s)))
-    d.line(q([(17, 48), (23, 52), (22, 60), (29, 66), (27, 75)]), fill=dark, width=max(1, int(0.7 * s)))
-    d.line(q([(44, 60), (38, 63), (39, 70)]), fill=dark, width=max(1, int(0.7 * s)))
-    arm(A[0])
-    return outline(img)
+def _seg(x, y, a, b):
+    bx, by = b[0] - a[0], b[1] - a[1]
+    h = np.clip(((x - a[0]) * bx + (y - a[1]) * by) / (bx * bx + by * by), 0, 1)
+    return np.sqrt((x - a[0] - bx * h) ** 2 + (y - a[1] - by * h) ** 2)
 
 
-def put_statue(img, x, gy, s=1.0, pose='rest', back=False, shadow=True, light_x=90, dark=0.0):
+def _line(x, y, pts):
+    return np.minimum.reduce([_seg(x, y, a, b) for a, b in zip(pts, pts[1:])])
+
+
+def _block(x, y, z, c, k=1.0):
+    return facettes(x, y, z, c, [((-1, .3, .4), .42 * k), ((1, -.2, .5), .44 * k), ((.2, 1, .3), .46 * k), ((-.3, -1, .3), .44 * k),
+                                 ((.1, .1, 1), .42 * k), ((0, 0, -1), .4 * k), ((1, 1, .2), .50 * k), ((-1, -.8, .3), .50 * k)])
+
+
+def _shape(pose, px, yaw=0.0, back=0.0):
+    """px = pixels per unit: thin rods are never thinner than a pixel and a half. back = leaning away (low-angle shot)."""
+    thin = max(.075, .62 / px)
+
+    def shape(x, y, z, shadow):
+        if yaw or back:
+            x, y, z = tourner(x, y, z, (0, 0, 0), yaw=yaw, pitch=back)
+        rough = .022 * np.sin(4.1 * x + 2.2 * y) * np.sin(3.7 * y - 2.9 * z) + .010 * np.sin(9.3 * x - 5 * z) * np.sin(8.1 * y + 3 * x)
+        parts, body = [], (x, y, z)
+        x, y, z = tourner(x, y, z, (0, 6.2, 0), roll=.13, pitch=-.06)       # head tilted: a rough-hewn block
+        t = facettes(x, y, z, (0, 7.25, 0), [((-1, .12, .2), 1.22), ((1, -.10, .15), 1.18), ((-.30, 1, .15), 1.12), ((.42, 1, .1), 1.14),
+                                             ((-.42, -1, .12), 1.10), ((.22, -1, .1), 1.16), ((-.34, .10, 1), .98), ((.46, .06, 1), .98),
+                                             ((.02, .75, 1), 1.06), ((0, -.70, 1), 1.02), ((0, 0, -1), .95)])
+        crack = _line(x, y, ((-.2, 8.5), (-.32, 7.8), (-.08, 7.3), (-.40, 6.7), (-.2, 5.9)))
+        t = np.maximum(t, -np.maximum(crack - max(.035, .4 / px), .55 - z))
+        h1, h2 = np.sqrt((x + .74) ** 2 + (y - 7.20) ** 2), np.sqrt((x - .32) ** 2 + (y - 7.38) ** 2)      # no face: two uneven drill holes
+        t = np.maximum(t, -np.maximum(np.minimum(h1 - .25, h2 - .165), .55 - z))
+        band = np.abs(y - (6.98 + .20 * (x + 1.35))) - .27                                                 # faded spray paint and its drips
+        chips = np.sin(9 * x + 4 * y) * np.sin(11 * y - 5 * x) + .5 * np.sin(23 * x + 17 * y)
+        drips = np.minimum(np.minimum(np.maximum(np.abs(x + .92) - .055, np.abs(y - 6.35) - .45), np.maximum(np.abs(x + .05) - .05, np.abs(y - 6.5) - .62)),
+                           np.maximum(np.abs(x - .72) - .05, np.abs(y - 6.75) - .45))
+        parts.append((t + rough, np.where(((band < 0) & (chips < .75)) | (drips < 0), PAINT_T, STONE)))
+        parts.append((np.maximum(np.minimum(h1 - .24, h2 - .155), np.maximum(z - .62, .3 - z)), HOLE))
+        iron = []
+        for pts in (((-.6, 8.1, 0), (-.92, 9.2, .1), (-.62, 9.55, .3)), ((.1, 8.3, -.2), (.32, 9.45, -.1)), ((.7, 8.1, .1), (1.32, 9.0, .2), (1.68, 8.8, .4)),
+                    ((-.42, 6.3, 0), (-.5, 5.7, 0)), ((.42, 6.3, 0), (.48, 5.7, 0))):
+            iron += [tige(x, y, z, a, b, thin if pts[0][1] > 7 else .15) for a, b in zip(pts, pts[1:])]
+        x, y, z = body                                                       # torso: a cast slab, formwork joints, a torn shoulder
+        to = facettes(x, y, z, (0, 4.05, -.1), [((-1, .16, .2), 1.55), ((1, .12, .2), 1.56), ((-1, -.42, .12), 1.38), ((1, -.38, .12), 1.42), ((-.14, 1, .12), 1.92),
+                                                ((.12, 1, .1), 1.96), ((0, -1, 0), 2.05), ((-.32, .12, 1), 1.0), ((.38, .10, 1), 1.0), ((0, -.42, 1), 1.06),
+                                                ((0, .5, 1), 1.30), ((0, 0, -1), .9)])
+        crack = np.minimum(_line(x, y, ((-1.35, 4.9), (-.75, 4.4), (-.85, 3.6), (-.15, 3.0), (-.35, 2.0))), _line(x, y, ((1.45, 3.6), (.85, 3.3), (.95, 2.6))))
+        to = np.maximum(to, -np.maximum(crack - max(.030, .36 / px), .35 - z))
+        to = to + .020 * np.exp(-(np.abs(y - 3.28) / .035) ** 2) + .020 * np.exp(-(np.abs(y - 4.92) / .035) ** 2)
+        to = np.maximum(to, -facettes(x, y, z, (1.75, 6.05, .5), [((-1, -.4, -.2), .62), ((-.3, -1, .1), .60), ((-.2, -.3, -1), .75)]))
+        for a, b, c in (((1.15, 5.5, .2), (1.62, 6.35, .35), (1.95, 6.5, .5)), ((.95, 5.6, -.1), (1.25, 6.55, -.1), (1.2, 6.9, .0)),
+                        ((-1.2, 3.2, .5), (-1.75, 3.35, .95), (-1.8, 3.65, 1.15))):
+            iron += [tige(x, y, z, a, b, thin * .9), tige(x, y, z, b, c, thin * .8)]
+        cross = np.minimum(_seg(x, y, (-.82, 5.25), (.82, 3.75)), _seg(x, y, (.80, 5.15), (-.62, 3.70))) - .155
+        drip = np.maximum(np.abs(x - .28) - .05, np.abs(y - 3.5) - .75)
+        parts.append((to + rough, np.where((((cross < 0) & (chips < .70)) | (drip < 0)) & (z > .2), PAINT_O, STONE)))
+        l1 = facettes(x, y, z, (-.78, 1.1, 0), [((-1, .20, .1), .52), ((1, .05, .1), .56), ((-.12, .1, 1), .68), ((.3, -.25, 1), .72), ((0, 1, 0), 1.25), ((0, -1, 0), 1.1), ((0, 0, -1), .7)])
+        l2 = facettes(x, y, z, (.82, 1.1, 0), [((-1, .03, .1), .60), ((1, .22, .1), .56), ((.14, .12, 1), .70), ((-.3, -.2, 1), .74), ((0, 1, 0), 1.25), ((0, -1, 0), 1.1), ((0, 0, -1), .7)])
+        parts.append((np.minimum(l1, l2) + rough, STONE))
+        for a, b, c in POSES[pose]:                                          # arms: rods, a lump of concrete, three rods for fingers
+            iron += [tige(x, y, z, a, b, .125), tige(x, y, z, b, c, .115)]
+            u = np.array(c) - np.array(b); an = math.atan2(u[1], u[0])
+            parts.append((_block(x, y, z, [b[k] * .68 + c[k] * .32 for k in range(3)]) + rough, STONE))
+            for k in (-.55, 0., .5):
+                e = (c[0] + math.cos(an + k) * .72, c[1] + math.sin(an + k) * .72, c[2] + .10 + .12 * abs(k))
+                g = (e[0] + math.cos(an + k + .85) * .52, e[1] + math.sin(an + k + .85) * .52, e[2] + .16)
+                iron += [tige(x, y, z, c, e, max(.075, thin * .95)), tige(x, y, z, e, g, max(.065, thin * .85), max(.030, thin * .5))]
+        parts.append((np.minimum.reduce(iron), IRON))
+        return parts
+    return shape
+
+
+@lru_cache(maxsize=96)
+def statue(s=1.0, pose='rest', back=False, light=(-.40, .68, .62), rim=()):
+    """The sculpture at s x 100 pixels high. back=True: turned to the wall."""
+    yaw = 2.5 if back else 0.0
+    return sculpture(('scp173', pose, yaw, s), _shape(pose, 10 * s, yaw), PAL, scale=10 * s, w=int(120 * s), h=int(110 * s), ox=AX * s, oy=AY * s,
+                     recul=40., avant=3.2, fond=3.2 if back else 1.8, lumiere=light, ambiance=.31, force=.74, contre=rim, grain=GRAIN)
+
+
+def put_statue(img, x, gy, s=1.0, pose='rest', back=False, shadow=True, light_x=90, light=(-.40, .68, .62), rim=()):
     """x = body centre, gy = ground line."""
-    spr = statue(round(s, 2), pose, back)
     if shadow:
         ground_shadow(img, x, gy, 40 * s, light_x=light_x, strength=120)
-    paste_c(img, spr, x - (30 + OX) * s, gy - 97 * s)
+    paste_c(img, statue(round(s, 2), pose, back, light, rim), x - AX * s, gy - (AY + 1) * s)
 
 
 def paste_c(dst, src, x, y):
@@ -133,43 +154,48 @@ def paste_c(dst, src, x, y):
     dst.alpha_composite(src.crop((sx, sy, src.width, src.height)), (max(0, x), max(0, y)))
 
 
+def in_the_lenses(s, pose='rest', w=48, h=44, dim=1.0, alpha=150, dx=0):
+    """What the doctor sees, mirrored in his glasses: the sculpture's head on the pale wall of the cell."""
+    st = statue(s, pose)
+    img = new(w, h, rgba((96, 112, 116)))
+    paste_c(img, st, w / 2 + dx - AX * s, h * .56 - (AY - 72) * s)
+    a = np.array(img).astype(np.float32); a[:, :, :3] *= dim; a[:, :, 3] = alpha
+    return Image.fromarray(a.astype(np.uint8))
+
+
+@lru_cache(maxsize=16)
+def stone_hand(k):
+    """Its hand closing on the doctor's neck, very near us (k = 0 open, 1 shut); goes over a closeup() of shot (62, 78, 150)."""
+    rusty = {**PAL, IRON: [(28, 16, 26), (58, 34, 36), (96, 56, 46), (136, 86, 62), (180, 132, 98)]}
+
+    def shape(x, y, z, shadow):
+        x = x - (1 - k) * 5.0                                  # it comes from the side of the frame
+        rough = .10 * np.sin(1.3 * x + .7 * y) * np.sin(1.1 * y - .9 * z) + .05 * np.sin(3.1 * x - 1.6 * z) * np.sin(2.7 * y + x)
+        palm = facettes(x, y, z, (9.6, -9.0, .6), [((-1, .35, .5), 2.3), ((-.8, -.7, .5), 2.4), ((.2, 1, .3), 2.9), ((-.2, -1, .3), 2.8), ((-.1, .2, 1), 2.2),
+                                                  ((.4, -.3, 1), 2.4), ((0, 0, -1), 2.2), ((1, 0, 0), 9.0)])
+        iron = []
+        for y0, y1, r, L in ((-7.2, -6.9, .42, 1.0), (-8.7, -8.35, .46, 1.12), (-10.3, -9.75, .42, .92)):      # knuckle, joint, hooked tip
+            a = (8.4, y0 - .5, 1.4)
+            b = (lerp(5.4, 4.3, k), y0 + lerp(1.5, 1.05, k), lerp(3.6, 4.2, k))
+            c = (lerp(2.4, .6, k), y1 + lerp(1.9, .35, k), lerp(4.4, 4.0, k))
+            d = (lerp(-.4, -2.6 * L, k), y1 + lerp(1.0, -.35, k), lerp(4.4, 2.6, k))
+            e = (lerp(-1.6, -4.0 * L, k), y1 + lerp(-.6, -1.45, k), lerp(3.6, 1.0, k))
+            iron += [tige(x, y, z, a, b, r * 1.1, r), tige(x, y, z, b, c, r * 1.12, r * .92), tige(x, y, z, c, d, r * 1.0, r * .72), tige(x, y, z, d, e, r * .74, r * .20)]
+        ribs = .024 * np.sin(10.5 * (x * .85 + y * .75 + z * .3))                    # rebar is ribbed
+        return [(palm + rough, STONE), (np.minimum.reduce(iron) + ribs, IRON)]
+    return sculpture(('scp173 hand', k), shape, rusty, scale=10, ox=90, oy=160, recul=60., avant=6., fond=4., lumiere=(.15, .72, .70), ambiance=.30, force=.74,
+                     contre=(((.8, .3, -.4), (170, 214, 210), .5),), grain=GRAIN, trait=.5)
+
+
 # ============================================================ guards, light, eyelids
-def guard(uni=(58, 74, 112), phase=None, arm=(10, -14), blink=False, mouth=False, bob=0, torch=True):
-    """Foundation guard facing right, same canvas as the doctor (36x66, feet at 63)."""
-    img = new(44, 66); d = ImageDraw.Draw(img)
-    cx, by = 17, 3 + bob
-    dk = mix(uni, (0, 0, 0), 0.35)
-    s = 0 if phase is None else math.sin(phase * 2 * math.pi)
-    for hip, an, c in ((cx - 2, 90 + s * 20, dk), (cx + 2, 90 - s * 20, uni)):
-        _, (ex, ey) = limb(d, hip, by + 42, an, 8, 0 if phase is None else 8, 8, 5, c)
-        d.rectangle([ex - 2, min(60, ey), ex + 4, min(62, ey + 2)], fill=rgba((30, 28, 34)))
-    limb(d, cx - 5, by + 24, 95 + s * 20, 9, -12, 8, 4, dk)
-    d.rounded_rectangle([cx - 8, by + 21, cx + 8, by + 44], radius=3, fill=rgba(uni))
-    d.rounded_rectangle([cx - 7, by + 22, cx + 7, by + 37], radius=2, fill=rgba((44, 46, 54)))
-    d.rectangle([cx - 1, by + 25, cx + 5, by + 27], fill=rgba((206, 214, 228)))
-    d.rectangle([cx - 8, by + 41, cx + 8, by + 43], fill=rgba((30, 28, 34)))
-    d.rectangle([cx - 1, by + 18, cx + 3, by + 22], fill=rgba(P['skin_d']))
-    d.rounded_rectangle([cx - 7, by + 6, cx + 7, by + 20], radius=4, fill=rgba(P['skin']))
-    d.rounded_rectangle([cx - 9, by, cx + 8, by + 9], radius=5, fill=rgba(mix(uni, (20, 20, 26), 0.4)))
-    d.rectangle([cx - 9, by + 7, cx - 5, by + 15], fill=rgba(mix(uni, (20, 20, 26), 0.4)))
-    d.rectangle([cx - 9, by + 8, cx + 10, by + 9], fill=rgba((30, 28, 34)))
-    if blink:
-        d.line([cx + 1, by + 12, cx + 3, by + 12], fill=rgba(P['skin_d'])); d.line([cx + 5, by + 12, cx + 7, by + 12], fill=rgba(P['skin_d']))
-    else:
-        for ex in (cx + 1, cx + 5):
-            d.rectangle([ex, by + 11, ex + 2, by + 13], fill=rgba((250, 250, 250))); d.rectangle([ex + 2, by + 11, ex + 2, by + 13], fill=rgba(OUT[:3]))
-    if mouth:
-        d.rectangle([cx + 3, by + 16, cx + 5, by + 18], fill=rgba(P['red_d']))
-    else:
-        d.line([cx + 3, by + 17, cx + 6, by + 17], fill=rgba(P['skin_d']))
-    _, (hx, hy) = limb(d, cx + 4, by + 25, arm[0], 9, arm[1], 8, 4, uni, dk)
-    d.ellipse([hx - 1.5, hy - 1.5, hx + 1.5, hy + 1.5], fill=rgba(P['skin']))
-    if torch:
-        d.rectangle([hx, hy - 1, hx + 6, hy + 1], fill=rgba((40, 40, 48))); d.rectangle([hx + 6, hy - 2, hx + 8, hy + 2], fill=rgba((255, 240, 190)))
-    return outline(img), (hx + 8, hy)
+def guard(uni='A', phase=None, arm=(10, -14), blink=False, mouth=False, bob=0, torch=True):
+    """The two agents of the episode, animated like the doctor. Returns the sprite and the tip of the torch."""
+    kw = dict(couleur=(62, 80, 122), pantalon=(44, 52, 80)) if uni == GA else dict(couleur=(126, 74, 58), pantalon=(84, 52, 48), peau=(150, 98, 70))
+    return agent(phase=phase, front=arm if torch else 'down', blink=blink, mouth='open' if mouth else 'neutral', bob=bob, prop='torche' if torch else None,
+                 breath=0 if phase is not None else int(math.sin(fx.CUR['t'] * 2.4 + (0 if uni == GA else 1.7)) > .3), **kw)
 
 
-GA, GB = (58, 76, 116), (116, 66, 54)
+GA, GB = 'A', 'B'
 _yy, _xx = np.mgrid[0:H, 0:W]
 _BAY = BAYER[_yy % 4, _xx % 4]
 
@@ -469,9 +495,11 @@ class E2:
             else:
                 once(('bz', int(t * 3)), 'buzz')
         ph = (dx / 26) % 1
-        for spr, x in ((guard(GA, phase=ph + 0.4, blink=auto_blink(t, 2.9))[0], dx + 58),
-                       (doctor(phase=ph, prop='bag', blink=auto_blink(t, 2.2))[0], dx),
-                       (guard(GB, phase=ph + 0.7, blink=auto_blink(t, 3.7, 1))[0], dx - 52)):
+        bx = math.cos(t * 4)                                  # the beacon turns: a red edge slides over them
+        red = ((255, 92, 70), 'droite' if bx > 0 else 'gauche', round(abs(bx) * 3) / 4.5)
+        for spr, x in ((fx.rim_light(guard(GA, phase=ph + 0.4, blink=auto_blink(t, 2.9))[0], *red), dx + 58),
+                       (doctor(phase=ph, prop='bag', blink=auto_blink(t, 2.2), rim=red)[0], dx),
+                       (fx.rim_light(guard(GB, phase=ph + 0.7, blink=auto_blink(t, 3.7, 1))[0], *red), dx - 52)):
             if -60 < x < self.WW:
                 ground_shadow(img, x + 18, 253, 18, strength=100); paste_c(img, spr, x, 253 - 64)
         cam = clamp(dx + 22 - W / 2, 0, self.WW - W)
@@ -491,7 +519,7 @@ class E2:
         inner = new(152, 220, rgba((16, 14, 22))); dd = DR(inner)
         dd.polygon([(0, 220), (40, 170), (112, 170), (152, 220)], fill=rgba((44, 42, 50)))
         if k > 0.15:
-            paste_c(inner, fx.silhouette(statue(1.0, 'rest'), (46, 44, 54)), 34, 88)
+            paste_c(inner, fx.silhouette(statue(1.0, 'rest'), (46, 44, 54)), 16, 78)
         img.alpha_composite(inner, (14, 40))
         o = 66 * k
         L = self.leaf.crop((0, 0, 76, 220)); R = L.transpose(FLIP)
@@ -523,13 +551,12 @@ class E2:
             for i in range(2):
                 if tt > i * 0.75:
                     scrape(i, 4.7 + i * 0.75, 0.6)
-            img = dither_grad(W, H, [(0, (40, 42, 54)), (0.6, (64, 60, 72)), (1, (44, 40, 52))], 9)
-            d = DR(img)
-            for y in range(20, 200, 40):
-                d.line([0, y, W, y - 8], fill=rgba((36, 36, 48)))
-            glow(img, 176, 110, 70, (255, 70, 50), 0.22 * (0.6 + 0.4 * math.sin(t * 10)))
-            paste(img, portrait(brow='raise', blink=0.2 < tt < 0.3, mouth='neutral', bubble='?' if tt > 0.8 else None), 34, H - 142 + int(tt < 0.08))
-            cam = (1 + 0.14 * ease(tt / 1.8), 90, 230); fxd['tension'] = 0.3
+            red = 1.0 if int(t * 5) % 2 else 0.35              # the beacon of the door paints his edge red
+            lum = {**face.LUMIERES['froid'], 'lumiere': (.30, .50, .85), 'ambiance': .34, 'force': .84, 'contre': (((.92, .25, -.30), (255, 80, 58), red),)}
+            img = closeup(self.vault(t, 0), tt, 'calme', 'inquiet', round(ease((tt - .7) / .3) * 3) / 3, light=lum, yaw=.40 if tt < .22 else .62,
+                          look=(0, 0) if tt < .12 else ((.42, .02) if tt < 1.35 else (.50, .10)), blink=.4 if .18 < tt < .26 else False,
+                          bubble='?', bubble_t=.95, derive=0)
+            cam = (1 + 0.12 * ease(tt / 1.8), 96, 160); fxd['tension'] = 0.3
         else:                                                 # the door opens, they step in, it slams behind them
             tt = t - 6.5
             sl = 9.0 - 6.5
@@ -573,11 +600,11 @@ class E3:
             d.line([0, y, W, y], fill=rgba((40, 38, 48)))
         sw = math.sin(t * 2.0) * 10
         d.rectangle([70 + sw, 20, 110 + sw, 26], fill=rgba((236, 250, 240))); glow(img, 90 + sw, 24, 56, (210, 250, 230), 0.22)
-        big = np.array(statue(2.9, 'rest'))                   # perspective: narrower towards the top
-        src = Image.fromarray(big); w_, h_ = src.size
-        out = src.transform((w_, h_), Image.QUAD, (-w_ * 0.16, 0, 0, h_, w_, h_, w_ * 1.16, 0), Image.NEAREST)
-        paste_c(img, fx.silhouette(out, (16, 12, 20), 150), 90 - 44 * 2.9 + 10 - sw * 0.6, 326 - h_)
-        paste_c(img, out, 90 - 44 * 2.9, 330 - h_)
+        q = round(math.sin(t * 2.0) * 2) / 2                  # the lamp swings: light and shadows follow, in steps
+        big = sculpture(('scp173 low', q), _shape('rest', 40, .10, .42), PAL, scale=40, ox=90, oy=322, recul=11., avant=5., fond=7., grain=GRAIN,
+                        lumiere=(q * .55, .80, .60), ambiance=.24, force=.74, contre=(((-.75, .45, -.45), (176, 226, 214), .9), ((.8, .5, -.4), (120, 150, 200), .6)))
+        paste_c(img, fx.silhouette(big, (16, 12, 20), 140), 10 - sw * 0.8, 6)
+        paste_c(img, big, 0, 0)
         return light(img, [(90 + sw, 30, 260, (0.7, 0.76, 0.72))], (0.36, 0.34, 0.44))
 
     def frame(self, t):
@@ -593,7 +620,7 @@ class E3:
             tt = t - 2.5
             img = new(W, H, rgba((40, 38, 46)))
             u = ease(tt / 2.4)
-            paste_c(img, statue(6.0, 'rest'), lerp(-250, -150, u), lerp(-270, -40, u))
+            paste_c(img, statue(6.0, 'rest'), lerp(-358, -258, u), lerp(-330, -100, u))
             lx = 50 + 80 * math.sin(tt * 1.6)
             img = light(img, [(lx, 150, 150, (1.0, 0.94, 0.72))], (0.2, 0.2, 0.28))
             snow_layers(img, t * 0.3, 63, dens=0.4)
@@ -612,15 +639,19 @@ class E3:
             caption(layer, "CLASSE : EUCLIDE", 5.5, t, y=286, accent=RED, box=(60, 10, 20), glitch=True)
         else:                                                 # he tries the stethoscope anyway
             tt = t - 7.4
-            once('st', 'boop', t=8.1); once('st2', 'boop', t=8.8)
+            once('st', 'boop', t=7.75); once('st2', 'boop', t=8.15)
             spr, _ = doctor(front='steth', prop='steth', mouth='neutral' if tt < 1.4 else 'open', blink=False)
             g1, _ = guard(GA, arm=(6, -8))
             img = cell(t, people=[(g1, 22), (spr, 86)], st=dict(x=140, gy=251, pose='rest'))
-            img = crop2(img, 72, 140, 90, 160)
-            if tt > 0.9:
-                bubble(layer, "AUCUN POULS.", 14, 40)
-                once('bb', 'paper', t=8.3)
-            fxd['tension'] = 0.3
+            if tt < 1.05:
+                img = crop2(img, 72, 140, 90, 160)
+            else:                                             # his verdict, with the patient in his glasses
+                q = tt - 1.05
+                img = closeup(img, q, 'pensif', 'curieux', round(clamp((q - .25) / .2) * 2) / 2, light='neon', yaw=.50, look=(.22, .16) if q > .2 else (.05, -.2),
+                              reflect=in_the_lenses(1.0, 'rest', alpha=96, dx=8), derive=0, seed=3)
+                caption(layer, "AUCUN POULS.", 8.55, t, y=286, accent=TEAL)
+                cam = (1 + 0.08 * ease(q / 1.5), 92, 160)
+            fxd['tension'] = 0.2
         return img, cam, layer, fxd
 
 
@@ -628,30 +659,20 @@ class E3:
 class E4:
     dur = 9.6
 
-    def face(self, w, h, uni, t, blink, look=0.0, sweat=0.0, red=0.0):
-        """Close-up of a guard's eyes under the helmet."""
-        img = new(w, h, rgba(P['skin'])); d = ImageDraw.Draw(img)
-        d.rectangle([0, 0, w, h * 0.30], fill=rgba(mix(uni, (20, 20, 26), 0.35))); d.rectangle([0, h * 0.30, w, h * 0.34], fill=rgba((30, 28, 34)))
-        d.rectangle([0, h * 0.34, w, h * 0.40], fill=rgba(P['skin_d'])); d.rectangle([0, 0, w * 0.08, h], fill=rgba(P['skin_d']))
-        d.polygon([(w * 0.47, h * 0.5), (w * 0.56, h * 0.9), (w * 0.44, h * 0.92)], fill=rgba(P['skin_d']))
-        for cx in (w * 0.27, w * 0.75):
-            ew, eh, cy = w * 0.15, h * 0.13, h * 0.60
-            if blink:
-                d.line([cx - ew, cy, cx + ew, cy], fill=rgba(OUT[:3]), width=3)
-            else:
-                d.ellipse([cx - ew, cy - eh, cx + ew, cy + eh], fill=rgba((246, 242, 236)), outline=rgba(OUT[:3]), width=2)
-                for k in range(5):
-                    a = k * 1.3 + cx
-                    if red > k / 5:
-                        d.line([cx + math.cos(a) * ew * 0.9, cy + math.sin(a) * eh * 0.8, cx + math.cos(a) * ew * 0.5, cy + math.sin(a) * eh * 0.5], fill=rgba((220, 90, 90)))
-                px = cx + ew * 0.35 * look + math.sin(t * 13 + cx) * 0.7
-                d.ellipse([px - 9, cy - 9, px + 9, cy + 9], fill=rgba((74, 110, 130))); d.ellipse([px - 4, cy - 4, px + 4, cy + 4], fill=rgba((12, 10, 16)))
-                d.rectangle([px - 5, cy - 6, px - 3, cy - 4], fill=rgba((255, 255, 255)))
-            d.line([cx - ew, cy - eh - 9, cx + ew, cy - eh - 6], fill=rgba((70, 50, 44)), width=4)
-        if sweat > 0:
-            for x, o in ((0.12, 0), (0.9, 0.5)):
-                y = h * (0.42 + 0.5 * ((sweat + o) % 1))
-                d.ellipse([w * x - 2, y - 3, w * x + 2, y + 3], fill=rgba((170, 214, 240)))
+    SKIN_B = rampe((158, 104, 76), 7, sombre=(40, 18, 40))
+    LOOKS = {GA: {face.TUNIQUE: rampe((62, 80, 122), 5), face.CASQUE: rampe((62, 80, 122), 6)},
+             GB: {face.TUNIQUE: rampe((126, 74, 58), 5), face.CASQUE: rampe((126, 74, 58), 6), face.PEAU: SKIN_B, face.ROSE: SKIN_B, face.LEVRE: SKIN_B[1:5],
+                  face.IRIS: [(38, 22, 20), (72, 42, 28), (112, 70, 40), (160, 110, 66)], face.POIL: [(16, 12, 18), (30, 22, 26), (46, 34, 34), (64, 50, 46), (86, 68, 60)]}}
+
+    def eyes(self, uni, t, side, sweat):
+        """An agent's stare under the helmet, wide screen."""
+        h = face.humeur('inquiet', 'peur', round(clamp(t / 1.8) * 4) / 4)
+        tw = .06 * math.sin(t * 23) * clamp(t - .6)            # the lids start to flutter
+        lum = {**face.LUMIERES['neon'], 'ambiance': .34, 'contre': ()}
+        v = face.visage(scale=96, w=W, h=160, ox=90 - side * 8, oy=100, yaw=.20 * side, regard=(.30 * side + .02 * math.sin(t * 31), .02), perso=face.AGENT,
+                        couleurs=self.LOOKS[uni], sueur=sweat, **{**{k: q for k, q in h.items() if k not in ('tremble', 'souffle')}, **lum,
+                        'paupieres': h['paupieres'] - .12 + tw})
+        img = new(W, 160, rgba((40, 46, 54))); paste(img, v, 0, 0)
         return img
 
     def frame(self, t):
@@ -659,10 +680,9 @@ class E4:
         if t < 2.4:                                           # split screen
             img = new(W, H, rgba(OUT[:3]))
             o = 180 * (1 - ease_out(t / 0.35))
-            paste_c(img, self.face(W, 158, GA, t, False, 0.8, t * 0.4, t / 2), -o, 0)
-            paste_c(img, self.face(W, 158, GB, t + 2, False, -0.8, t * 0.4 + 0.3, t / 2), o, 162)
+            paste_c(img, self.eyes(GA, t, 1, .3 + t * .2).crop((0, 0, W, 158)), -o, 0)
+            paste_c(img, self.eyes(GB, t + .2, -1, .45 + t * .2).crop((0, 0, W, 158)), o, 162)
             once('split', 'switch', t=0.05); once('split2', 'switch', t=0.3)
-            img = light(img, [(90, 160, 200, (0.4, 0.42, 0.38))], (0.62, 0.64, 0.7))
             caption(layer, "TOUJOURS DEUX REGARDS", 0.5, t, y=152, accent=TEAL)
         elif t < 5.0:                                         # they warn each other
             tt = t - 2.4
@@ -693,7 +713,7 @@ class E4:
             def wall(img):
                 pose = 'rest' if k < 0.25 else ('reach' if k < 0.7 else 'grab')
                 s = fx.silhouette(statue(1.7, pose), (30, 26, 38), 170)
-                paste_c(img, s, lerp(96, 56, k), 250 - 168)
+                paste_c(img, s, lerp(65, 25, k), 68)
                 ds = fx.silhouette(doctor()[0], (30, 26, 38), 170)
                 paste_c(img, ds.resize((int(ds.width * 1.7), int(ds.height * 1.7)), Image.NEAREST), 4, 250 - 112)
             spr, _ = doctor(front='down', prop='bag', blink=False, mouth='neutral')
@@ -755,28 +775,21 @@ class E5:
             cam = (1 + 0.2 * ease(tt / 1.7), 84, 110); fxd['tension'] = 1.0
         else:                                                 # his face, rods around the neck, not one blink
             tt = t - 6.5
-            img = dither_grad(W, H, [(0, (30, 36, 40)), (0.6, (64, 70, 72)), (1, (34, 34, 44))], 9)
-            glow(img, 90, 60, 90, (200, 250, 226), 0.10 + 0.04 * math.sin(t * 27))
+            fl = 1.0 if int(t * 19) % 7 else .62                # the neon still flickers
+            k = round(ease_out(tt / 1.1) * 8) / 8
+            fight = 1.0 - .62 * math.sin(clamp((tt - 1.0) / .75) * math.pi) - .40 * math.sin(clamp((tt - 2.1) / .6) * math.pi)      # his lids get heavy...
+            img = closeup(cell(3.5, on=1.0), tt, 'peur', 'terreur', round(clamp((tt - .3) / .5) * 2) / 2, light='neon', shot=(62, 78, 150), pitch=.05 + .05 * round(k * 2),
+                          look=(.30, .03), blink=fight, dim=fl, sweat=.38 + tt * .24, derive=0,
+                          reflect=in_the_lenses(1.0 + .25 * round(clamp(tt / 1.6) * 3) / 3, 'grab', dim=fl, alpha=112, dx=7))
+            hand = stone_hand(k)
+            a = np.array(hand).astype(np.float32); a[:, :, :3] *= .45 + .55 * fl
+            hand = Image.fromarray(a.astype(np.uint8))
             tr = int(round(math.sin(t * 41)))
-            paste(img, portrait(brow='raise', blink=False, mouth='open'), 26 + tr, H - 142)
-            d = DR(img)
-            for i, (x, y) in enumerate(((60, 226), (100, 218))):
-                yy = y + ((tt * 0.6 + i * 0.4) % 1) * 34
-                d.ellipse([x - 1, yy - 2, x + 2, yy + 2], fill=rgba((170, 214, 240)))
-            hx = lerp(150, 122, ease_out(tt / 0.8))
-            for k in range(3):                                # three rusty rods closing in
-                y0 = 246 + k * 14
-                pts = [(hx + 60, y0 - 10), (hx + 14, y0 - 8 + k * 2), (hx - 18, y0 - 4), (hx - 26, y0 + 4)]
-                d.line(pts, fill=rgba(OUT[:3]), width=9); d.line(pts, fill=rgba((150, 92, 62)), width=6)
-                d.line([(x, y - 1) for x, y in pts], fill=rgba((186, 124, 84)), width=1)
-            d.polygon([(hx + 26, 226), (W, 214), (W, 300), (hx + 34, 292), (hx + 20, 262)], fill=rgba(CONC), outline=rgba(OUT[:3]))
-            r = rng(8)
-            for i in range(70):
-                d.point((r.randint(int(hx + 30), max(int(hx + 31), W - 1)), r.randint(232, 286)), fill=rgba(r.choice([CONC_D, CONC_L])))
+            paste_c(img, fx.silhouette(hand, (20, 10, 20), 96), tr - 3, 5); paste_c(img, hand, tr, 0)
             for i in range(5):
                 if tt > i * 0.45:
                     once(('hb', i), 'thud', t=6.5 + i * 0.45)
-            cam = (1 + 0.35 * ease(tt / 3), 96, 214); fxd['tension'] = 0.9
+            cam = (1 + 0.22 * ease(tt / 3), 96, 176); fxd['tension'] = 0.8
             caption(layer, "NE CLIGNE PAS !", 6.8, t, y=22, accent=RED, glitch=True)
         return img, cam, layer, fxd
 
@@ -787,7 +800,14 @@ class E6:
 
     def frame(self, t):
         layer = new(W, H); cam = None; fxd = {'vignette': 0.5, 'tension': 0.45}
-        if t < 3.0:                                           # they walk backwards; each flicker brings it closer
+        if 1.12 <= t < 1.92:                                  # his eyes do not let go of it
+            tt = t - 1.12
+            img = closeup(None, tt, 'peur', light={**face.LUMIERES['neon'], 'contre': (((-.9, .3, -.3), (255, 80, 58), .8),)}, shot='yeux', yaw=.17,
+                          look=(.02, 0), blink=1.0 - .30 * math.sin(clamp((tt - .25) / .4) * math.pi), sweat=.5 + tt * .4, reflect=in_the_lenses(1.55, 'grab', 72, 66, alpha=172), derive=0)
+            once('eye', 'thud', t=1.12); once('eye2', 'thud', t=1.55)
+            cam = (1 + 0.10 * ease(tt / .8), 90, 160); fxd['tension'] = 0.8
+            caption(layer, "RECULER SANS SE RETOURNER", 0.3, t, y=22, accent=AMBER)
+        elif t < 3.0:                                         # they walk backwards; each flicker brings it closer
             x = lerp(52, 26, t / 3.0)
             off = 0.9 < t < 1.12 or 2.0 < t < 2.22
             for i, a in enumerate((0.9, 2.0)):
@@ -797,7 +817,7 @@ class E6:
             pose = 'grab' if t < 1.0 else ('up' if t < 2.1 else 'reach')
             ph = (-x / 26) % 1
             g, _ = guard(GB, phase=ph + 0.5, mouth=True, arm=(95, -10), torch=False)
-            img = cell(t, on=0.0 if off else 1.0, red=0.8, people=[(g, x - 26), (doctor(phase=ph, mouth='open', blink=False)[0], x)],
+            img = cell(t, on=0.0 if off else 1.0, red=0.8, people=[(fx.rim_light(g, (255, 84, 66), 'gauche', .7), x - 26), (doctor(phase=ph, mouth='open', blink=False, rim=((255, 84, 66), 'gauche', .7))[0], x)],
                        st=dict(x=sx, gy=252, pose=pose))
             if off:
                 img.alpha_composite(new(W, H, (6, 4, 10, 225)))
@@ -818,7 +838,7 @@ class E6:
             for i in range(9):
                 d.line([(120, 128), (100 + i * 4 + math.sin(t * 3 + i) * 1.5, 158 - abs(i - 4))], fill=rgba((196, 188, 172)), width=3)
             sh = lerp(220, 120, ease(tt / 2.4))               # its shadow slides over the floor
-            paste_c(img, fx.silhouette(statue(2.6, 'up'), (18, 14, 24), 130).rotate(-24, Image.NEAREST, expand=True), sh - 20, -60)
+            paste_c(img, fx.silhouette(statue(2.6, 'up'), (18, 14, 24), 130).rotate(-24, Image.NEAREST, expand=True), sh - 80, -98)
             scrape('fl', 3.9, 1.1)
             for i in range(3):
                 if tt > 0.3 + i * 0.8:
@@ -923,7 +943,7 @@ class E7:
         if face > 0:                                          # something behind the glass
             lay = new(W, H)
             sp = statue(1.5, 'rest'); a = np.array(sp); a[:, :, :3] = (a[:, :, :3] * 0.62 * face).astype(np.uint8)
-            paste_c(lay, Image.fromarray(a), 135 - (30 + OX) * 1.5, lerp(146, 122, face))
+            paste_c(lay, Image.fromarray(a), 135 - AX * 1.5, lerp(131, 107, face))
             m = np.array(lay); m[(_xx - 135) ** 2 + (_yy - 156) ** 2 > 14.5 ** 2] = 0
             img.alpha_composite(Image.fromarray(m)); d = DR(img)
         d.line([126, 150, 134, 144], fill=(255, 255, 255, 110))
@@ -973,7 +993,18 @@ class E7:
             a = 0.8 + i * 1.12
             if t >= a and a < 7.0:
                 scrape(('n', i), a, 0.8)
-        if t < 3.0:                                           # safe. He breathes out.
+        if 1.3 <= t < 3.0:                                    # at last he can blink
+            tt = t - 1.3
+            lid = 1.0
+            for at in (.18, .40, .62):
+                if at <= tt < at + .11:
+                    lid = 0.0
+            if tt > .86:
+                lid = .0 if tt < 1.45 else .75
+            img = closeup(self.hall(1.0, 52, None), tt, 'soulage', light='jour', shot='gros', yaw=.55, pitch=.03 if tt > .86 else 0, look=(0, -.05), blink=lid, derive=0, sweat=.62)
+            cam = (1 + 0.08 * ease(tt / 1.7), 92, 160)
+            caption(layer, "ENFIN, IL PEUT CLIGNER", 0.5, t, y=22, accent=TEAL)
+        elif t < 3.0:                                         # safe. He breathes out.
             spr = doctor(front='down', prop='bag', mouth='open' if (t % 1.4) < 0.7 else 'neutral', blink=auto_blink(t, 0.9), bob=int((t % 1.4) < 0.7))[0]
             img = self.hall(t, 52, spr)
             cam = (1 + 0.12 * ease(t / 3), 90, 190)
@@ -994,12 +1025,14 @@ class E7:
             cam = (1 + 0.2 * ease((t - 7.0) / 1.8), 90, 138); fxd['tension'] = 0.5
         elif t < 10.4:                                        # his face
             tt = t - 8.8
-            img = new(W, H, rgba((20, 24, 30))); glow(img, 90, 110, 110, (250, 84, 72), 0.10 + 0.03 * math.sin(t * 9))
-            for k in range(0, H, 3):
-                DR(img).line([0, k, W, k], fill=(0, 0, 0, 30))
-            paste(img, portrait(brow='raise', blink=0.3 < tt < 0.42, mouth='neutral' if tt < 0.8 else 'open', bubble='!' if tt > 0.8 else None), 34, H - 142)
+            turn = round(ease((tt - .45) / .28) * 4) / 4          # the eyes go first, then the head, then he understands
+            red = {**face.LUMIERES['froid'], 'lumiere': (-.35, .35, .85), 'ambiance': .30, 'force': .76, 'teinte': ((.46, .46, .66), (.96, .95, 1.0)),
+                   'contre': (((-.92, .15, -.30), (255, 78, 66), .85 + .15 * math.sin(t * 9)),)}
+            img = closeup(self.hall(t, 40, None, wave=0.0), tt, 'pensif', 'peur', round(clamp((tt - .55) / .35) * 4) / 4, light=red, shot=(62, 90, 168),
+                          yaw=lerp(-.30, .62, turn), look=(-.12, -.28) if tt < .25 else ((.55, 0) if tt < .62 else (.18, .02)),
+                          blink=0.0 if .25 < tt < .33 else 1.0, bubble='!', bubble_t=.88, derive=0)
             once('br', 'breath', t=8.8)
-            cam = (1 + 0.25 * ease(tt / 1.6), 92, 220); fxd['tension'] = 0.55
+            cam = (1 + 0.16 * ease(tt / 1.6), 94, 158); fxd['tension'] = 0.45
         else:                                                 # the lamps die, one by one, towards him
             tt = t - 10.4
             lit = (tt < 1.9, tt < 1.3, tt < 0.7)
@@ -1009,7 +1042,7 @@ class E7:
             f = ease((tt - 0.75) / 0.25)
             if tt > 0.8:
                 once('face', 'reveal', t=11.2)
-            spr = doctor(front='down', prop='bag', mouth='open' if tt > 0.9 else 'neutral', blink=False)[0]
+            spr = doctor(front='down', prop='bag', mouth='open' if tt > 0.9 else 'neutral', blink=False, rim=((255, 78, 66), 'gauche', .75))[0]
             if tt < 0.4:
                 spr = spr.transpose(FLIP)
             img = self.hall(t, 40, spr, lit=lit, face=f, wave=0.0)
@@ -1041,6 +1074,7 @@ META = {
     "title": "Dr Pixel - Épisode 26 : Ne cligne pas des yeux (SCP-173)",
     "file": "DrPixel-EP026-SCP-173.mp4",
     "voice": "Charon",
+    "rev": 2,
     "tiktok_title": "Ne cligne surtout pas des yeux (SCP-173)",
     "caption": ("Cette statue ne bouge que quand personne ne la regarde 👁️ "
                 "Combien de fois as-tu cligné des yeux pendant la vidéo ? "

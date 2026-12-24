@@ -5,10 +5,10 @@ SCP-1048 by trennerdios, SCP Wiki, CC BY-SA 3.0."""
 import math
 from PIL import Image, ImageDraw
 from lib import *
-from chars import portrait, limb
+from chars import limb
 import fx
 from fx import (doctor, caption, typewriter, ev, once, auto_blink, ground_shadow, heart, bell_float, snow_layers,
-                smoke, crop2, shake, crt, magnetic)
+                smoke, crop2, shake, crt, magnetic, closeup)
 
 FORMAT = "v3"
 
@@ -585,9 +585,9 @@ class E3:
             img = self.room(t, b.transpose(FLIP), 60, 236 - 26).crop((56, 198, 86, 251)).resize((W, H), Image.NEAREST)
         elif t < 4.8:                                 # his face, holding still
             tt = t - 3.7
-            img = dither_grad(W, H, [(0, (236, 214, 170)), (1, (200, 170, 130))], 8)
-            paste(img, portrait(brow='raise', blink=False, mouth='neutral' if tt < 0.7 else 'smile'), (W - 100) // 2 - 4, H - 142)
-            cam = (1 + 0.08 * tt, 90, 220)
+            img = closeup(self.room(t, bear(t, 'stand', look=-1).transpose(FLIP), 60, 236 - 26), tt, 'surpris', 'content', (tt - 0.6) / 0.25,
+                          light='chaud', look=(0.20, -0.32), blink=False)
+            cam = (1 + 0.08 * tt, 90, 160)
         elif t < 8.4:                                 # the hug (x2), a tiny chime... and the wrong shadow
             once('chime', 'chime', t=4.8)
             ws = ease((t - 6.0) / 0.4) * (1 - ease((t - 7.4) / 0.3))
@@ -608,7 +608,7 @@ class E3:
             for i in range(10):
                 x, y, al = bell_float(tt, i, 10, 14 + (i * 37) % 150, 300, rise=260, sway=8, speed=0.25)
                 heart(d, x, y, al)
-            paste(img, portrait(brow='raise', blink=auto_blink(tt, 2.2, 1.0), mouth='smile'), (W - 100) // 2 - 4, H - 142)
+            img = closeup(None, tt, 'content', light='chaud', fond=img)
             b = bear(t, 'hug', look=-1).transpose(FLIP)
             paste(img, b.resize((b.width * 2, b.height * 2), Image.NEAREST), 116, H - 56)
             caption(layer, "IMPOSSIBLE DE RÉSISTER", 8.6, t, y=22, accent=HEART)
@@ -788,9 +788,11 @@ class E5:
             fxd['tension'] = 1.0
             cam = (1 + 0.06 * (t - 4.6), 90, 200)
         elif t < 7.4:                                 # his face
-            img = new(W, H, rgba((14, 10, 18)))
-            glow(img, 150, 120, 60, EYE_RED, 0.18)
-            paste(img, portrait(brow='raise', blink=False, mouth='open', bubble='!'), (W - 100) // 2 - 4, H - 142)
+            tt = t - 6.4
+            b = scrap_bear(); seen = new(56, 50, rgba((60, 30, 28)))       # the copy, mirrored in his glasses
+            paste(seen, b.resize((b.width // 2, b.height // 2), Image.NEAREST), 0, 2)
+            a = np.array(seen); a[:, :, 3] = 130
+            img = closeup(self.bg, tt, 'inquiet', 'terreur', tt / 0.25, light='rouge', bubble='!', bubble_t=0.15, reflect=Image.fromarray(a))
             img = shake(img, t, 2 if t < 6.8 else 1)
             fxd['tension'] = 0.8
         else:                                         # the spot is empty; he backs away
@@ -853,14 +855,9 @@ class E6:
             img = self.screens(t, bear_at)
         else:                                         # slow, almost invisible push-in on his face
             tt = t - 4.0
-            img = new(W, H, rgba((14, 22, 20)))
-            glow(img, 90, 120, 120, (90, 200, 150), 0.10 + 0.02 * math.sin(t * 17))
-            for k in range(0, H, 3):
-                DR(img).line([0, k, W, k], fill=(0, 0, 0, 30))
-            paste(img, portrait(brow='raise' if tt < 1.4 else 'frown', blink=auto_blink(tt, 2.6, 0.8),
-                                mouth='open' if 1.4 < tt < 2.0 else 'neutral',
-                                glint=((tt - 2.6) / 0.6) if 2.6 < tt < 3.2 else -1.0), (W - 100) // 2 - 4, H - 142)
-            cam = (1 + 0.3 * ease(tt / 5.9), 88, 220)
+            img = closeup(self.screens(t, None), tt, 'curieux', 'pensif', (tt - 1.4) / 0.5, light='ecran',
+                          glint=(tt - 2.6) / 0.6 if 2.6 < tt < 3.2 else None)
+            cam = (1 + 0.3 * ease(tt / 5.9), 92, 160)
             caption(layer, "STATUT : INTROUVABLE", 4.6, t, y=22, accent=P['red'], glitch=True)
             fxd['tension'] = 0.45
         return img, cam, layer, fxd
