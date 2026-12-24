@@ -3,7 +3,10 @@
 Usage : python3 drpixel/build.py drpixel/episodes/ep003.py out/dp-003
 Sans GEMINI_API_KEY (ou avec DRY_RUN=1) : voix remplacée par du silence de durée estimée (test local).
 """
-import importlib.util, json, os, re, subprocess, sys, unicodedata, wave
+import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")            # chaque scène a son propre processus : pas de fils en trop
+import difflib, importlib.util, json, re, subprocess, sys, unicodedata, wave
+from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,15 +50,55 @@ def write_wav(path, a):
         w.writeframes((a * 32767).astype(np.int16).tobytes())
 
 
+def aligner(texts, words, vend):
+    """Où commence chaque scène dans la voix : on compare le texte attendu aux mots reconnus (difflib), puis on se cale sur
+    la vraie pause entre deux phrases. Rend ([0, début scène 2, ..., fin], instant de chaque lettre du texte) en secondes, ou
+    None si le texte n'est pas reconnu."""
+    attendu, reconnu = "".join(norm(t) for t in texts), "".join(w[2] for w in words)
+    if not reconnu:
+        return None
+    blocs = [b for b in difflib.SequenceMatcher(None, attendu, reconnu, autojunk=False).get_matching_blocks() if b.size >= 3]
+    if sum(b.size for b in blocs) < .55 * len(attendu):
+        return None
+    ax = [0] + [v for b in blocs for v in (b.a, b.a + b.size)] + [len(attendu)]
+    bx = [0] + [v for b in blocs for v in (b.b, b.b + b.size)] + [len(reconnu)]
+    fin = np.cumsum([len(w[2]) for w in words])                              # position de la fin de chaque mot
+    bornes, pos = [0.0], 0
+    for i, tx in enumerate(texts[:-1]):
+        pos += len(norm(tx))
+        cible = float(np.interp(pos, ax, bx))
+        j = int(np.argmin(np.abs(fin - cible))) + 1                          # premier mot de la scène suivante
+        j = min(max(j, 1), len(words) - 1)
+        # une pause nette juste à côté vaut mieux qu'un mot mal reconnu
+        j = max((q for q in (j - 1, j, j + 1) if 1 <= q < len(words)),
+                key=lambda q: min(words[q][0] - words[q - 1][1], .6) * 3 - abs(fin[q - 1] - cible) * .22)
+        bornes.append(max(bornes[-1] + .5, (words[j - 1][1] + words[j][0]) / 2))
+    # instant de chaque lettre attendue : lettre reconnue correspondante, puis place dans le mot
+    debut = fin - np.array([len(w[2]) for w in words])
+    qx = np.stack([debut, fin], 1).ravel().astype(float); qt = np.array([(w[0], w[1]) for w in words]).ravel()
+    lettres = np.interp(np.interp(np.arange(len(attendu) + 1), ax, bx), qx, qt)
+    return bornes + [vend], lettres
+
+
+def reperes(texts, segs, lettres=None):
+    """Pour chaque scène : son texte normalisé et l'instant (dans la voix) de chacune de ses lettres. Sert à fx.quand()."""
+    out, pos = [], 0
+    for tx, (a, b) in zip(texts, segs):
+        n = norm(tx)
+        t = np.linspace(a, b, len(n) + 1) if lettres is None else np.clip(np.maximum.accumulate(lettres[pos:pos + len(n) + 1]), a, b)
+        out.append((n, t)); pos += len(n)
+    return out
+
+
 def narrate(ep, tmp):
-    """Returns (voice samples @SR, list of (start,end) per scene in seconds of that audio)."""
+    """Rend (voix @SR, [(début, fin)] de chaque scène dans cette voix, repères des mots de chaque scène)."""
     texts = [n.get("say", n["text"]) for n in ep.NARRATION]
     if os.environ.get("DRY_RUN") or not os.environ.get("GEMINI_API_KEY"):
         segs, t = [], 0.0
         for tx in texts:
             d = max(1.5, len(tx) / 15.5)
             segs.append((t, t + d)); t += d + 0.25
-        return np.zeros(int(t * SR), np.float32), segs
+        return np.zeros(int(t * SR), np.float32), segs, reperes(texts, segs)
     from gemini_tts import synth
     gw = os.path.join(tmp, "gemini.wav"); nar = os.path.join(tmp, "nar.wav"); n16 = os.path.join(tmp, "nar16.wav")
     synth(" ".join(texts), ep.META.get("voice", "Charon"), gw, style=ep.META.get("style", STYLE))
@@ -67,6 +110,14 @@ def narrate(ep, tmp):
     words = [(w.start, w.end, norm(w.word)) for s in s16 for w in s.words if norm(w.word)]
     voice = read_wav(nar)
     vend = len(voice) / SR
+    cale = aligner(texts, words, vend)
+    if cale:
+        b, lettres = cale
+        print("minutage des scènes (texte reconnu) :", [round(float(x), 2) for x in b])
+        segs = [(b[i], b[i + 1]) for i in range(len(texts))]
+        for i, (a, z) in enumerate(segs):                                    # pour vérifier le calage dans le journal
+            print(f"  voix, scène {i + 1} :", " ".join(f"{w[2]}@{w[0]:.1f}" for w in words if a <= (w[0] + w[1]) / 2 < z))
+        return voice, segs, reperes(texts, segs, lettres)
     # scene boundaries: proportional position in the text, snapped to the longest nearby pause
     lens = [len(norm(t)) for t in texts]
     total_txt = sum(lens)
@@ -88,7 +139,8 @@ def narrate(ep, tmp):
         bounds.append((words[j - 1][1] + words[j][0]) / 2)
     bounds.append(vend)
     print("minutage des scènes :", [round(b, 2) for b in bounds])
-    return voice, [(bounds[i], bounds[i + 1]) for i in range(len(texts))]
+    segs = [(bounds[i], bounds[i + 1]) for i in range(len(texts))]
+    return voice, segs, reperes(texts, segs)
 
 
 def build(ep_path, outdir):
@@ -97,13 +149,13 @@ def build(ep_path, outdir):
     tmp = os.path.join(outdir, "tmp"); os.makedirs(tmp, exist_ok=True)
     scenes = [S() for S in ep.SCENES]
     assert len(scenes) == len(ep.NARRATION), "une narration par scène"
-    voice, segs = narrate(ep, tmp)
+    voice, segs, mots = narrate(ep, tmp)
     # scene lengths follow the voice, never shorter than the animation needs
     starts, cur, plan = [], 0.0, []
     for i, (sc, (a, b)) in enumerate(zip(scenes, segs)):
         lead = 0.8 if i == 0 else 0.35
         tail = 1.6 if i == len(scenes) - 1 else 0.3
-        d = max(sc.dur, lead + (b - a) + tail)
+        d = max(sc.dur, lead + (b - a) + tail + getattr(sc, "apres", 0.0))      # apres : silence gardé après la voix
         d = round(d * FPS) / FPS
         sc.dur = d
         plan.append((cur, lead, a, b))
@@ -121,7 +173,8 @@ def build(ep_path, outdir):
     vwav = os.path.join(tmp, "voice.wav")
     write_wav(vwav, track[:int(total * SR)])
     if getattr(ep, "FORMAT", "") == "v3":
-        return build_v3(ep, scenes, track[:int(total * SR)], total, outdir, tmp)
+        voix = [{"texte": n, "t": [round(float(x) - a + lead, 3) for x in tl]} for (n, tl), (_, lead, a, _b) in zip(mots, plan)]
+        return build_v3(ep, scenes, track[:int(total * SR)], total, outdir, tmp, voix)
     # video, one file per scene
     files = []
     for i, sc in enumerate(scenes):
@@ -161,7 +214,52 @@ def build(ep_path, outdir):
     return out
 
 
-def build_v3(ep, scenes, voice, total, outdir, tmp):
+def rendre_scene(ep_path, i, tmp):
+    """Dessine et encode une seule scène (lancée dans son propre processus par build_v3) ; note ses bruitages."""
+    import fx
+    plan = json.load(open(os.path.join(tmp, "plan.json")))
+    ep = load_episode(ep_path)
+    scenes = {i: ep.SCENES[i]()}
+    if i + 1 < len(plan["durs"]):
+        scenes[i + 1] = ep.SCENES[i + 1]()
+    for k, s in scenes.items():
+        s.dur = plan["durs"][k]
+    trans, surf = plan["trans"], plan["surf"]
+    fx.reset()
+    fx.VOIX[:] = plan["voix"]
+
+    def frame(k, t):
+        fx.set_now(k, t, surf[k] if k < len(surf) else "tile")
+        return fx.compose(scenes[k].frame(t))
+
+    p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                          "-s", f"{W * SCALE}x{H * SCALE}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                          "-maxrate", "16M", "-bufsize", "32M", "-g", "60", "-tune", "animation", "-pix_fmt", "yuv420p",
+                          "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-vf", "scale=out_color_matrix=bt709:out_range=tv",
+                          "-video_track_timescale", "15360", "-an", os.path.join(tmp, f"v{i:02d}.mp4")], stdin=subprocess.PIPE)
+    sc, suivante = scenes[i], None
+    for k in range(int(round(sc.dur * FPS))):
+        t = k / FPS
+        fr = frame(i, t)
+        if i + 1 in scenes:                               # fin de scène : transition vers la suivante
+            typ, T = trans[i]
+            half = T / 2 if typ in fx.TCOL else T
+            if t > sc.dur - half:
+                if typ not in fx.TCOL and suivante is None:
+                    suivante = frame(i + 1, 0.0)
+                fr = fx.transition(fr, suivante, typ, (t - (sc.dur - half)) / half)
+        if i > 0:                                         # début de scène : on sort de la couleur
+            typ, T = trans[i - 1]
+            if typ in fx.TCOL and t < T / 2:
+                fr = fx.transition(fr, None, typ, 1 - t / (T / 2))
+        p.stdin.write(np.clip(fr, 0, 255).astype(np.uint8).tobytes())
+    p.stdin.close()
+    if p.wait() != 0:
+        raise RuntimeError("encodage échoué")
+    json.dump(sorted(set(fx.EVENTS), key=str), open(os.path.join(tmp, f"v{i:02d}.json"), "w"))
+
+
+def build_v3(ep, scenes, voice, total, outdir, tmp, voix=()):
     """Format « horreur rétro » : caméra HD, calque de textes, post-traitement, transitions, bande-son."""
     import fx
     fx.reset()
@@ -170,41 +268,30 @@ def build_v3(ep, scenes, voice, total, outdir, tmp):
     trans += [("cross", 0.6)] * (len(scenes) - 1 - len(trans))
     starts = list(np.cumsum([0.0] + [s.dur for s in scenes])[:-1])
 
-    def frame(i, t):
-        fx.set_now(i, t, surf[i] if i < len(surf) else "tile")
-        return fx.compose(scenes[i].frame(t))
+    fx.VOIX[:] = voix
+    json.dump({"durs": [s.dur for s in scenes], "trans": trans, "surf": list(surf), "voix": list(voix)}, open(os.path.join(tmp, "plan.json"), "w"))
+    ici = os.path.abspath(__file__)
 
+    def lancer(i):
+        r = subprocess.run([sys.executable, ici, "--scene", os.path.abspath(ep.__file__), str(i), os.path.abspath(tmp)], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError(f"rendu de la scène {i + 1} échoué :\n{r.stdout[-1500:]}\n{r.stderr[-4000:]}")
+        print(f"scène {i + 1}/{len(scenes)} : {scenes[i].dur:.2f} s", flush=True)
+    with ThreadPoolExecutor(max_workers=max(1, os.cpu_count() or 2)) as pool:         # une scène par coeur, les plus longues d'abord
+        list(pool.map(lancer, sorted(range(len(scenes)), key=lambda i: -scenes[i].dur)))
+    for i in range(len(scenes)):
+        fx.EVENTS.extend(tuple(e) for e in json.load(open(os.path.join(tmp, f"v{i:02d}.json"))))
+    lst = os.path.join(tmp, "liste.txt")
+    open(lst, "w").write("".join(f"file 'v{i:02d}.mp4'\n" for i in range(len(scenes))))
     silent = os.path.join(tmp, "video.mp4")
-    p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                          "-s", f"{W * SCALE}x{H * SCALE}", "-r", str(FPS), "-i", "-", "-c:v", "libx264",
-                          "-preset", "veryfast", "-crf", "17", "-tune", "animation", "-pix_fmt", "yuv420p", "-an", silent],
-                         stdin=subprocess.PIPE)
-    first = {}
-    for i, sc in enumerate(scenes):
-        for k in range(int(round(sc.dur * FPS))):
-            t = k / FPS
-            fr = frame(i, t)
-            if i < len(scenes) - 1:                       # end of the scene: transition to the next one
-                typ, T = trans[i]
-                half = T / 2 if typ in fx.TCOL else T
-                if t > sc.dur - half:
-                    if typ not in fx.TCOL and i + 1 not in first:
-                        first[i + 1] = frame(i + 1, 0.0)
-                    fr = fx.transition(fr, first.get(i + 1), typ, (t - (sc.dur - half)) / half)
-            if i > 0:                                     # start of the scene: fade in from the colour
-                typ, T = trans[i - 1]
-                if typ in fx.TCOL and t < T / 2:
-                    fr = fx.transition(fr, None, typ, 1 - t / (T / 2))
-            p.stdin.write(np.clip(fr, 0, 255).astype(np.uint8).tobytes())
-        print(f"scène {i + 1}/{len(scenes)} : {sc.dur:.2f} s")
-    p.stdin.close()
-    if p.wait() != 0:
-        raise RuntimeError("rendu vidéo échoué")
+    run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
     # soundtrack: voice (levelled) + music, ambience and effects recorded while drawing
     rms = float(np.sqrt(np.mean(voice ** 2))) if len(voice) else 0.0
     if rms > 1e-5:
         voice = voice * (0.158 / rms)
-    bed, dry = fx.soundtrack(ep.SOUND, starts, [s.dur for s in scenes], sorted(set(
+    son = dict(ep.SOUND)
+    son["music"] = [(s, t if isinstance(t, (int, float)) else fx.quand(*t, scene=s), st) for s, t, st in son.get("music", [])]
+    bed, dry = fx.soundtrack(son, starts, [s.dur for s in scenes], sorted(set(
         (a, b, c, d) for a, b, c, d in fx.EVENTS)), total)
     mixw = os.path.join(tmp, "mix.wav")
     write_wav(mixw, fx.mix_with_voice(voice, bed, dry))
@@ -227,4 +314,7 @@ def build_v3(ep, scenes, voice, total, outdir, tmp):
 
 
 if __name__ == "__main__":
-    build(sys.argv[1], sys.argv[2])
+    if sys.argv[1] == "--scene":
+        rendre_scene(sys.argv[2], int(sys.argv[3]), sys.argv[4])
+    else:
+        build(sys.argv[1], sys.argv[2])

@@ -1,16 +1,18 @@
 """Dr Pixel - Épisode 27 : « La fille de la Déesse » (SCP-166). FORMAT v3 « horreur rétro ».
-Version actuelle de l'article (réécriture) : aucun contenu sexuel. Le personnage est dessiné en longue robe,
+Version actuelle de l'article (réécriture) : aucun contenu sexuel. Le personnage est dessiné en longue robe et châle,
 la mort de la mère reste hors champ (éclair blanc, pétales).
+Révision 2 (24/12/2026) : nouveau rendu (hd.py, decor.py), gros plans sculptés avec gestes, décors en matières éclairées.
 SCP-166 by Ross Fisher-Davis, rewritten by DrClef and Cerastes, SCP Wiki, CC BY-SA 3.0."""
 import math
 from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw
 from lib import *
-from chars import portrait
+import face
 import fx
-from fx import (doctor, caption, typewriter, once, auto_blink, ground_shadow, bell_float, snow_layers, smoke,
-                crop2, shake, silhouette)
+from fx import (doctor, caption, typewriter, once, auto_blink, ground_shadow, snow_layers, crop2, shake, silhouette,
+                closeup, reaction, epaule, faisceau, poussieres, titre, quand, minutage)
+from decor import matiere, sol, salir, fissures, ombrer, eclairer, reflet, brume, bruit, en_couleurs
 
 FORMAT = "v3"
 
@@ -20,10 +22,7 @@ LEAF_D = (40, 88, 60)
 LEAF_L = (150, 200, 104)
 MOSS = (66, 104, 62)
 RUST = (150, 82, 44)
-RUST_D = (96, 52, 36)
-STEEL = (104, 122, 134)
-STEEL_D = (62, 76, 90)
-STEEL_DD = (40, 50, 64)
+STEEL = (112, 128, 140)
 BONE = (206, 178, 138)
 BONE_D = (150, 118, 86)
 HAIR = (150, 78, 44)
@@ -36,73 +35,138 @@ FACE = (240, 200, 168)
 FACE_D = (208, 156, 128)
 AMBER = (255, 206, 120)
 STAR = (190, 240, 255)
+COLD = (214, 238, 255)
 INK = (18, 16, 28)
 
+# personnages sculptés pour les gros plans
+ELLE = dict(face.personne(coiffure='long', cheveux=(122, 64, 46), iris=(84, 150, 116), jeune=1.0, yeux=1.14, nez=.50, tenue='chale',
+                          tissu=(88, 126, 102), chemise=(230, 220, 194), bois=True), carrure=.74)
+PERE = face.personne(coiffure='court', cheveux=(70, 60, 58), tenue='costume', tissu=(44, 42, 56), chemise=(200, 198, 204), chapeau=True,
+                     barbe=1.0, rides=.9, nez=.92)
+DEESSE = dict(face.personne(coiffure='long', cheveux=(40, 46, 96), peau=(70, 78, 132), iris=(200, 244, 255), jeune=.7, yeux=1.12, nez=.55,
+                            tenue='chale', tissu=(34, 38, 78), chemise=(48, 54, 104), bois=True), carrure=.80)
 
-# ============================================================ plants
-def vine(img, x, y, ln, seed, k=1.0, ang=90, t=0.0, col=LEAF, leaf=4, flower=False):
-    """A climbing or hanging stem of length ln (grown to k), wavy, with leaves; ang: 90 = down, -90 = up."""
+
+# ============================================================ plantes
+@lru_cache(maxsize=None)
+def _feuille(col, flip, taille):
+    """Petite feuille en trois tons, éclairée d'en haut à gauche."""
+    motif = {0: (".l.", "lmd", ".d."), 1: (".ll..", "llmm.", "lmmmd", ".mmd.", "..d.."), 2: ("..ll..", ".llmm.", "llmmmm", "lmmmmd", ".mmmd.", "..dd..")}[taille]
+    tons = {'l': mix(col, (226, 246, 150), .42), 'm': col, 'd': mix(col, (14, 26, 44), .52)}
+    im = new(len(motif[0]), len(motif))
+    for y, r in enumerate(motif):
+        for x, c in enumerate(r):
+            if c != '.':
+                im.putpixel((x, y), rgba(tons[c]))
+    return im.transpose(FLIP) if flip else im
+
+
+@lru_cache(maxsize=None)
+def _fleur(col=(252, 244, 230), s=1):
+    im = new(5, 5)
+    for y, r in enumerate((".w.w.", "wwyww", ".yoy.", "wwyww", ".s.s.")):
+        for x, c in enumerate(r):
+            if c != '.':
+                im.putpixel((x, y), rgba({'w': col, 's': mix(col, (120, 120, 170), .35), 'y': (255, 214, 96), 'o': (232, 150, 50)}[c]))
+    return im.resize((5 * s, 5 * s), Image.NEAREST) if s > 1 else im
+
+
+def poser(img, spr, x, y):
+    img.paste(spr, (int(round(x - spr.width / 2)), int(round(y - spr.height / 2))), spr)
+
+
+def vine(img, x, y, ln, seed, k=1.0, ang=90, t=0.0, col=LEAF, leaf=4, flower=False, taille=1):
+    """Tige grimpante ou tombante de longueur ln (poussée à k) ; ang 90 = vers le bas, -90 = vers le haut."""
     if k <= 0:
         return
     d = ImageDraw.Draw(img)
     r = rng(seed)
     a = ang + r.uniform(-12, 12)
     n = int(ln * k / 2)
-    dark = mix(col, (20, 30, 40), 0.45)
+    tige = mix(col, (24, 26, 34), 0.55)
+    pose = []
     for i in range(n):
-        a += r.uniform(-16, 16) + (ang - a) * 0.12
+        a += r.uniform(-15, 15) + (ang - a) * 0.12
         sw = math.sin(t * 1.4 + seed + i * 0.15) * 0.35 * (i / max(1, ln / 2))
         nx, ny = x + math.cos(math.radians(a)) * 2 + sw, y + math.sin(math.radians(a)) * 2
-        d.line([x, y, nx, ny], fill=rgba(dark))
+        d.line([x, y, nx, ny], fill=rgba(tige))
         x, y = nx, ny
-        side = 1 if r.random() < 0.5 else -1
-        c = [col, col, mix(col, LEAF_L, 0.5) if sum(col) > 150 else col][r.randrange(3)]
+        cote = r.random() < .5
+        c = r.randrange(3)
         if i % leaf == 1:
-            d.polygon([(x, y), (x + side * 2, y - 2), (x + side * 5, y), (x + side * 2, y + 2)], fill=rgba(c))
-            d.point((x + side * 2, y), fill=rgba(dark))
+            pose.append((x + (3 if cote else -3), y, c, cote, max(0, taille - (1 if i > n * .7 or r.random() < .3 else 0))))
+    tons = (col, mix(col, LEAF_L, .30), mix(col, LEAF_D, .45)) if sum(col) > 150 else (col,) * 3
+    for (px, py, c, cote, tl) in pose:
+        poser(img, _feuille(tuple(tons[c]), cote, tl), px, py)
     if flower and k > 0.85:
-        blossom(d, x, y)
+        poser(img, _fleur(), x, y)
 
 
-def blossom(d, x, y, col=(250, 240, 220), s=1):
-    for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
-        d.rectangle([x + dx * s - s, y + dy * s - s, x + dx * s, y + dy * s], fill=rgba(col))
-    d.rectangle([x - s, y - s, x, y], fill=rgba((250, 190, 70)))
-
-
-def fern(img, x, y, h, seed, k=1.0, t=0.0, col=LEAF):
-    r = rng(seed)
-    for i in range(5):
-        a = -90 + (i - 2) * 26 + r.uniform(-6, 6) + math.sin(t * 1.3 + seed + i) * 2
-        vine(img, x, y, h * r.uniform(0.7, 1.1), seed * 7 + i, k, a, 0, col, 2)
-
-
-def grass(d, x0, x1, y, seed, t=0.0, col=MOSS, h=6):
-    r = rng(seed)
-    for x in range(int(x0), int(x1), 2):
-        hh = r.randint(1, h)
-        d.line([x, y, x + math.sin(t * 1.5 + x * 0.2) * 1.2, y - hh], fill=rgba(mix(col, LEAF_L, r.random() * 0.4)))
-
-
-def front_leaves(img, off, seed, col=(14, 24, 24)):
-    """Big dark leaves close to the lens (parallax)."""
+def fern(img, x, y, h, seed, k=1.0, t=0.0, col=LEAF, n=6):
+    """Fougère : des frondes arquées avec leurs folioles."""
+    if k <= 0:
+        return
     d = ImageDraw.Draw(img)
     r = rng(seed)
-    for i in range(7):
-        x = (i * 74 - off) % 520 - 100
+    clair, fonce = mix(col, (220, 240, 140), .35), mix(col, (14, 26, 44), .45)
+    for i in range(n):
+        a = math.radians(-90 + (i - (n - 1) / 2) * 132 / n + r.uniform(-7, 7) + math.sin(t * 1.2 + seed + i) * 2.2)
+        L = h * r.uniform(.75, 1.12) * k
+        px, py, m = x, y, max(3, int(L / 2))
+        for j in range(m):
+            u = j / m
+            a2 = a + (0.9 * u ** 1.6) * (1 if math.cos(a) >= 0 else -1)
+            qx, qy = px + math.cos(a2) * 2, py + math.sin(a2) * 2
+            d.line([px, py, qx, qy], fill=rgba(fonce))
+            f = (1 - u) * (2.2 + h * .055) + .6
+            nx_, ny_ = -math.sin(a2), math.cos(a2)
+            d.line([qx, qy, qx - nx_ * f, qy - ny_ * f - .5], fill=rgba(clair if ny_ > 0 else col))
+            d.line([qx, qy, qx + nx_ * f, qy + ny_ * f - .5], fill=rgba(col if ny_ > 0 else clair))
+            px, py = qx, qy
+
+
+def grass(d, x0, x1, y, seed, t=0.0, col=MOSS, h=7):
+    r = rng(seed)
+    for x in range(int(x0), int(x1)):
+        hh = r.randint(1, h) * (1 if r.random() < .7 else .5)
+        c = mix(mix(col, (12, 26, 40), .3), LEAF_L, r.random() * .45)
+        d.line([x, y, x + math.sin(t * 1.5 + x * 0.2) * 1.3 * hh / h, y - hh], fill=rgba(c))
+
+
+def feuillage(img, cx, cy, rx, ry, seed, col=LEAF_D):
+    """Houppier d'arbre : des touffes éclairées d'en haut à gauche."""
+    r = rng(seed)
+    pts = []
+    for _ in range(int(rx * ry * .75)):
+        a, q = r.uniform(0, math.tau), math.sqrt(r.random())
+        pts.append((cx + math.cos(a) * q * rx, cy + math.sin(a) * q * ry))
+    pts.sort(key=lambda p: p[1] + r.uniform(-3, 3))
+    for (x, y) in pts:
+        l = clamp(.5 - (y - cy) / ry * .42 - (x - cx) / rx * .26 + r.uniform(-.16, .16))
+        c = mix((16, 34, 40), col, min(1, l * 2)) if l < .5 else mix(col, (170, 206, 110), (l - .5) * 1.3)
+        poser(img, _feuille(tuple(int(v / 12) * 12 for v in c), r.random() < .5, r.choice((0, 1, 1))), x, y)
+
+
+def feuilles_proches(off, t, seed=4, col=(10, 20, 22)):
+    """Grandes feuilles collées à l'objectif : calque effets['avant'], rendu flou."""
+    im = new(W, H); d = ImageDraw.Draw(im)
+    r = rng(seed)
+    for i in range(8):
+        x = (i * 74 - off) % 560 - 100
         for up in (0, 1):
-            y = -6 if up else H + 6
+            y = -8 if up else H + 8
             for j in range(4):
-                a = math.radians((90 if up else -90) + (j - 1.5) * 26 + r.uniform(-6, 6))
-                L = r.randint(26, 50)
+                a = math.radians((90 if up else -90) + (j - 1.5) * 27 + r.uniform(-7, 7) + 2 * math.sin(t * 1.1 + i + j))
+                L = r.randint(30, 56)
                 tx, ty = x + math.cos(a) * L, y + math.sin(a) * L
-                px, py = -math.sin(a) * 6, math.cos(a) * 6
+                px, py = -math.sin(a) * 7, math.cos(a) * 7
                 mx, my = (x + tx) / 2, (y + ty) / 2
-                d.polygon([(x, y), (mx + px, my + py), (tx, ty), (mx - px, my - py)], fill=rgba(col))
+                d.polygon([(x, y), (mx + px, my + py), (tx, ty), (mx - px, my - py)], fill=rgba(mix(col, (30, 60, 44), r.random() * .5)))
+    return im
 
 
-def fireflies(img, t, seed, area, n=14, col=(214, 255, 150)):
-    d = DR(img)
+def fireflies(img, t, seed, area, n=14, col=(224, 255, 150)):
+    d = ImageDraw.Draw(img, 'RGBA')
     r = rng(seed)
     x0, y0, x1, y1 = area
     for i in range(n):
@@ -110,11 +174,11 @@ def fireflies(img, t, seed, area, n=14, col=(214, 255, 150)):
         y = r.uniform(y0, y1) + math.cos(t * r.uniform(0.5, 1.1) + i * 2) * 7
         a = max(0, math.sin(t * r.uniform(1, 2) + i * 1.7))
         if a > 0.1:
-            d.rectangle([x - 1, y - 1, x + 1, y + 1], fill=rgba(col, int(60 * a)))
-            d.point((x, y), fill=rgba(col, int(255 * a)))
+            glow(img, x, y, 5, col, .30 * a)
+            d.point((x, y), fill=rgba(mix(col, (255, 255, 240), .6), int(255 * a)))
 
 
-# ============================================================ SCP-166
+# ============================================================ SCP-166 en pied
 def antlers(d, cx, y, s=1.0, col=BONE, col_d=BONE_D, w=2):
     for sd in (-1, 1):
         P0 = (cx + sd * 3 * s, y)
@@ -127,7 +191,7 @@ def antlers(d, cx, y, s=1.0, col=BONE, col_d=BONE_D, w=2):
 
 
 def girl(t=0.0, pose='rosary', blink=None, look=0, flip=False, walk=None):
-    """SCP-166: long linen dress, shawl, antlers, hooves. 44x86 canvas, hooves at y=83."""
+    """SCP-166 : longue robe de lin, châle, bois, sabots. Toile 44x86, sabots à y=83."""
     if blink is None:
         blink = auto_blink(t, 3.1, 0.4)
     img = new(44, 86)
@@ -135,18 +199,21 @@ def girl(t=0.0, pose='rosary', blink=None, look=0, flip=False, walk=None):
     cx = 22
     br = 1 if math.sin(t * 2.2) > 0.3 else 0
     s = math.sin(walk * 2 * math.pi) * 3 if walk is not None else 0
-    for lx, o in ((cx - 4, s), (cx + 2, -s)):                         # furry shins and hooves
-        d.rectangle([lx + o, 70, lx + 3 + o, 79], fill=rgba((132, 92, 66)))
-        d.rectangle([lx + o, 80, lx + 3 + o, 83], fill=rgba((52, 40, 44)))
-        d.point((lx + 1 + o, 83), fill=rgba((100, 80, 76)))
-    d.rounded_rectangle([cx - 8, 26 + br, cx + 8, 54 + br], radius=5, fill=rgba(HAIR_D))   # hair behind
+    for lx, o in ((cx - 4, s), (cx + 2, -s)):
+        d.rectangle([lx + o, 70, lx + 3 + o, 79], fill=rgba((132, 92, 66))); d.line([lx + o, 70, lx + o, 79], fill=rgba((168, 122, 88)))
+        d.rectangle([lx + o, 80, lx + 3 + o, 83], fill=rgba((52, 40, 44))); d.point((lx + 1 + o, 81), fill=rgba((110, 90, 84)))
+    d.rounded_rectangle([cx - 8, 26 + br, cx + 8, 54 + br], radius=5, fill=rgba(HAIR_D))
     d.polygon([(cx - 6, 42 + br), (cx + 6, 42 + br), (cx + 10, 73), (cx - 10, 73)], fill=rgba(LINEN))
-    d.polygon([(cx - 6, 42 + br), (cx - 2, 42 + br), (cx - 5, 73), (cx - 10, 73)], fill=rgba(LINEN_D))
-    for fxp in (cx - 1, cx + 4):
-        d.line([fxp, 56, fxp + (fxp - cx) * 0.4, 72], fill=rgba(LINEN_D))
-    d.line([cx - 10, 73, cx + 10, 73], fill=rgba((160, 144, 120)))
-    d.polygon([(cx - 8, 41 + br), (cx + 8, 41 + br), (cx + 9, 52 + br), (cx, 56 + br), (cx - 9, 52 + br)], fill=rgba(SHAWL))
-    d.polygon([(cx - 8, 41 + br), (cx - 3, 41 + br), (cx - 4, 54 + br), (cx - 9, 52 + br)], fill=rgba(SHAWL_D))
+    d.polygon([(cx - 6, 42 + br), (cx - 3, 42 + br), (cx - 6, 73), (cx - 10, 73)], fill=rgba(LINEN_D))
+    d.polygon([(cx + 4, 42 + br), (cx + 6, 42 + br), (cx + 10, 73), (cx + 7, 73)], fill=rgba((250, 244, 224)))
+    for fxp in (cx - 2, cx + 1, cx + 5):
+        d.line([fxp, 57, fxp + (fxp - cx) * 0.4, 72], fill=rgba(LINEN_D))
+    d.line([cx - 10, 73, cx + 10, 73], fill=rgba((160, 144, 120))); d.line([cx - 9, 71, cx + 9, 71], fill=rgba((206, 192, 162)))
+    d.polygon([(cx - 8, 41 + br), (cx + 8, 41 + br), (cx + 9, 52 + br), (cx, 57 + br), (cx - 9, 52 + br)], fill=rgba(SHAWL))
+    d.polygon([(cx - 8, 41 + br), (cx - 3, 41 + br), (cx - 4, 55 + br), (cx - 9, 52 + br)], fill=rgba(SHAWL_D))
+    d.line([cx + 7, 42 + br, cx + 8, 50 + br], fill=rgba((134, 168, 136)))
+    for q in range(-8, 9, 3):
+        d.point((cx + q, 53 + br + (3 if abs(q) < 5 else 1)), fill=rgba((134, 168, 136)))
     d.rectangle([cx - 1, 38 + br, cx + 1, 41 + br], fill=rgba(FACE_D))
     if pose == 'rosary':
         d.line([cx - 7, 48 + br, cx, 55 + br], fill=rgba(LINEN_D), width=3)
@@ -159,138 +226,137 @@ def girl(t=0.0, pose='rosary', blink=None, look=0, flip=False, walk=None):
         d.line([cx - 7, 48 + br, cx - 2, 54 + br], fill=rgba(LINEN_D), width=3)
         d.line([cx + 7, 48 + br, cx + 5, 54 + br], fill=rgba(LINEN), width=3)
         d.rectangle([cx - 4, 49 + br, cx + 6, 56 + br], fill=rgba((250, 244, 224)))
-        d.line([cx - 2, 51 + br, cx + 4, 51 + br], fill=rgba((130, 120, 130)))
-        d.line([cx - 2, 53 + br, cx + 3, 53 + br], fill=rgba((130, 120, 130)))
+        d.line([cx - 2, 51 + br, cx + 4, 51 + br], fill=rgba((130, 120, 130))); d.line([cx - 2, 53 + br, cx + 3, 53 + br], fill=rgba((130, 120, 130)))
     elif pose == 'cough':
         d.line([cx - 7, 48 + br, cx - 4, 54 + br], fill=rgba(LINEN_D), width=3)
-        d.line([cx + 7, 48 + br, cx + 8, 42 + br], fill=rgba(LINEN), width=3)
-        d.line([cx + 8, 42 + br, cx + 4, 38 + br], fill=rgba(LINEN), width=3)
+        d.line([cx + 7, 48 + br, cx + 8, 42 + br], fill=rgba(LINEN), width=3); d.line([cx + 8, 42 + br, cx + 4, 38 + br], fill=rgba(LINEN), width=3)
     else:
         d.line([cx - 7, 46 + br, cx - 8, 58 + br], fill=rgba(LINEN_D), width=3)
         d.line([cx + 7, 46 + br, cx + 8, 58 + br], fill=rgba(LINEN), width=3)
     antlers(d, cx, 25 + br)
-    d.rounded_rectangle([cx - 6, 25 + br, cx + 6, 38 + br], radius=5, fill=rgba(FACE))          # head
+    d.rounded_rectangle([cx - 6, 25 + br, cx + 6, 38 + br], radius=5, fill=rgba(FACE))
+    d.rectangle([cx - 6, 30 + br, cx - 5, 36 + br], fill=rgba(FACE_D))
     d.rounded_rectangle([cx - 7, 22 + br, cx + 7, 28 + br], radius=3, fill=rgba(HAIR))
-    d.rectangle([cx - 7, 26 + br, cx - 5, 40 + br], fill=rgba(HAIR)); d.rectangle([cx + 5, 26 + br, cx + 7, 40 + br], fill=rgba(HAIR))
-    d.line([cx - 4, 23 + br, cx + 2, 23 + br], fill=rgba((190, 110, 64)))
+    d.rectangle([cx - 7, 26 + br, cx - 5, 42 + br], fill=rgba(HAIR)); d.rectangle([cx + 5, 26 + br, cx + 7, 42 + br], fill=rgba(HAIR))
+    d.line([cx - 4, 23 + br, cx + 2, 23 + br], fill=rgba((206, 124, 74))); d.line([cx + 7, 28 + br, cx + 7, 38 + br], fill=rgba((190, 108, 64)))
+    d.line([cx - 7, 30 + br, cx - 7, 42 + br], fill=rgba(HAIR_D)); d.point((cx, 24 + br), fill=rgba(HAIR_D))
     for ex in (cx - 3 + look, cx + 2 + look):
         if blink:
             d.line([ex, 33 + br, ex + 1, 33 + br], fill=rgba(HAIR_D))
         else:
-            d.rectangle([ex, 31 + br, ex + 1, 33 + br], fill=rgba((40, 60, 60)))
-            d.point((ex, 31 + br), fill=rgba((255, 255, 255)))
+            d.rectangle([ex, 31 + br, ex + 1, 33 + br], fill=rgba((40, 76, 66))); d.point((ex, 31 + br), fill=rgba((255, 255, 255)))
     d.point([(cx - 4 + look, 35 + br), (cx + 4 + look, 35 + br)], fill=rgba((236, 160, 140)))
     d.point([(cx + look, 36 + br)], fill=rgba((176, 90, 84)))
     out = outline(img)
     return out.transpose(FLIP) if flip else out
 
 
-def girl_portrait(eyes='down', mouth='neutral', bubble=None):
-    """Close-up bust, 124x170: shawl up to the neck, antlers."""
-    img = new(124, 170)
-    d = ImageDraw.Draw(img)
-    cx = 62
-    for sd in (-1, 1):                                                # antlers
-        c = BONE if sd > 0 else BONE_D
-        pts = [(cx + sd * 12, 74), (cx + sd * 22, 52), (cx + sd * 38, 34), (cx + sd * 34, 10)]
-        d.line(pts, fill=rgba(c), width=5, joint='curve')
-        for a, b in (((22, 52), (42, 54)), ((38, 34), (54, 22)), ((14, 66), (8, 48)), ((36, 22), (24, 14))):
-            d.line([cx + sd * a[0], a[1], cx + sd * b[0], b[1]], fill=rgba(c), width=4)
-    d.rounded_rectangle([cx - 30, 70, cx + 30, 164], radius=16, fill=rgba(HAIR_D))
-    d.polygon([(8, 170), (20, 142), (cx - 14, 130), (cx + 14, 130), (104, 142), (116, 170)], fill=rgba(SHAWL))
-    d.polygon([(8, 170), (20, 142), (cx - 14, 130), (cx - 20, 170)], fill=rgba(SHAWL_D))
-    for i in range(5):
-        d.line([28 + i * 16, 148 + (i % 2) * 5, 34 + i * 16, 152 + (i % 2) * 5], fill=rgba((130, 164, 130)))
-    d.rectangle([cx - 8, 116, cx + 8, 134], fill=rgba(FACE_D))
-    d.polygon([(cx - 14, 130), (cx + 14, 130), (cx, 140)], fill=rgba(LINEN))
-    d.rounded_rectangle([cx - 23, 72, cx + 23, 126], radius=20, fill=rgba(FACE))
-    d.rounded_rectangle([cx - 23, 92, cx - 14, 118], radius=5, fill=rgba(FACE_D))
-    d.pieslice([cx - 27, 62, cx + 27, 108], 180, 360, fill=rgba(HAIR))                          # fringe
-    d.polygon([(cx - 27, 84), (cx - 16, 84), (cx - 22, 140), (cx - 30, 146)], fill=rgba(HAIR))
-    d.polygon([(cx + 27, 84), (cx + 16, 84), (cx + 22, 140), (cx + 30, 146)], fill=rgba(HAIR))
-    for x in (-14, -2, 10):
-        d.line([cx + x, 66, cx + x - 4, 82], fill=rgba((190, 110, 64)))
-    for sd in (-1, 1):
-        ex = cx + sd * 11
-        d.line([ex - sd * 5, 88, ex + sd * 5, 91], fill=rgba(HAIR_D), width=2)      # soft, worried brows
-        if eyes == 'closed':
-            d.line([ex - 5, 101, ex + 5, 101], fill=rgba(HAIR_D), width=2)
-            d.point([(ex - 5, 102), (ex + 5, 102)], fill=rgba(HAIR_D))
-        else:
-            d.ellipse([ex - 5, 95, ex + 5, 105], fill=rgba((250, 248, 240)))
-            py = 100 if eyes == 'down' else 97
-            d.ellipse([ex - 3, py - 1, ex + 3, py + 5], fill=rgba((70, 130, 110)))
-            d.rectangle([ex - 1, py + 1, ex + 1, py + 3], fill=rgba(INK))
-            d.point((ex - 1, py), fill=rgba((255, 255, 255)))
-            d.line([ex - 5, 95, ex + 5, 95], fill=rgba(HAIR_D), width=2)
-            if eyes == 'down':
-                d.rectangle([ex - 5, 95, ex + 5, 97], fill=rgba(FACE)); d.line([ex - 5, 98, ex + 5, 98], fill=rgba(HAIR_D), width=2)
-        d.ellipse([ex + sd * 5 - 3, 107, ex + sd * 5 + 3, 110], fill=rgba((240, 170, 146)))
-    d.line([cx, 104, cx + 1, 109], fill=rgba(FACE_D), width=2)
-    if mouth == 'open':
-        d.ellipse([cx - 3, 113, cx + 4, 119], fill=rgba((150, 66, 66)))
-    else:
-        d.line([cx - 4, 116, cx + 4, 116], fill=rgba((186, 100, 92)), width=2)
-    return outline(img)
-
-
-def big_shadow(t, s, col=INK, eyes=None, rise=1.0):
-    """Antlered silhouette enlarged s times, optional glowing eyes."""
-    g = silhouette(girl(0, 'stand', blink=False), col)
-    g = g.resize((g.width * s, g.height * s), Image.NEAREST)
-    if eyes:
-        d = ImageDraw.Draw(g)
-        for ex in (19, 24):
-            d.rectangle([ex * s, 31 * s, (ex + 1) * s + s // 2, 32 * s], fill=rgba(eyes))
-    return g
-
-
-def goddess():
-    """The mother: a giant antlered silhouette, cloak spreading like roots, stars inside. 150x230."""
-    img = new(150, 230)
-    d = ImageDraw.Draw(img)
-    cx = 75
-    antlers(d, cx, 72, 3.4, INK, INK, 5)
-    for sd in (-1, 1):
-        d.line([cx + sd * 34, 28, cx + sd * 52, 36], fill=rgba(INK), width=4)
-    d.ellipse([cx - 12, 62, cx + 12, 94], fill=rgba(INK))
-    d.polygon([(cx - 8, 88), (cx + 8, 88), (cx + 30, 116), (cx + 44, 180), (cx + 66, 230), (cx - 66, 230), (cx - 44, 180),
-               (cx - 30, 116)], fill=rgba(INK))
+@lru_cache(None)
+def en_pied(qui, sc, haut, dos=False, robe=(18, 20, 40), bord=(240, 232, 208), etoiles=True):
+    """Silhouette sculptée jusqu'aux pieds (robe ou manteau évasé), en contre-jour. Toile (haut x .9, haut), pieds en bas."""
+    w = int(haut * .95)
+    cy = int(2.75 * sc)
+    p = {'deesse': DEESSE, 'elle': ELLE}[qui]
+    v = face.visage(scale=sc, w=w, h=haut, ox=w / 2, oy=cy, yaw=math.pi - .001 if dos else 0.0, pitch=0 if dos else .06, lumiere=(0, .6, .8), ambiance=.05, force=.04, teinte=((.5, .55, .9), (.7, .8, 1.1)),
+                    contre=(((-.75, .45, -.45), bord, 1.0), ((.75, .45, -.45), bord, 1.0)), paupieres=0.0 if qui == 'elle' else .8, **p)
+    im = new(w, haut); d = ImageDraw.Draw(im)
+    y0, c = cy + int(2.5 * sc), w / 2
+    larg = lambda y: sc * (1.35 + 1.9 * ((y - y0) / (haut - y0)) ** 1.25)
+    for y in range(y0, haut):
+        q = larg(y) + math.sin(y * .22) * .8
+        d.line([c - q, y, c + q, y], fill=rgba(robe)); d.point((c - q, y), fill=rgba(mix(robe, bord, .75))); d.point((c + q, y), fill=rgba(mix(robe, bord, .75)))
+        for k in (-.55, -.18, .22, .6):
+            d.point((c + q * k, y), fill=rgba(mix(robe, bord, .10)))
     r = rng(9927)
-    for _ in range(46):
-        x, y = r.randint(cx - 44, cx + 44), r.randint(100, 226)
-        if img.getpixel((x, y))[3]:
-            d.point((x, y), fill=rgba(r.choice([(90, 110, 170), (150, 180, 220), (70, 80, 130)])))
-    return img
+    if etoiles:
+        for _ in range(70):
+            y = r.randint(y0, haut - 2); x = c + r.uniform(-.9, .9) * larg(y)
+            d.point((x, y), fill=rgba(r.choice([(100, 120, 180), (170, 200, 240), (80, 90, 150)])))
+    im.alpha_composite(v)
+    out = Image.fromarray(np.array(im)); out.yeux = v.yeux
+    return out
 
 
-def man(flip=False, bundle=False, col=(16, 14, 24)):
-    """The agent: only a silhouette with a hat and a long coat. 34x70, feet at y=69."""
+def man(flip=False, bundle=False, col=(16, 14, 24), rim=(84, 92, 130)):
+    """L'agent, vu de loin : une silhouette au chapeau et long manteau. 34x70, pieds à y=69."""
     img = new(34, 70)
     d = ImageDraw.Draw(img)
     c = rgba(col)
-    d.ellipse([8, 6, 27, 11], fill=c)
-    d.rounded_rectangle([12, 1, 23, 9], radius=2, fill=c)
+    d.ellipse([7, 6, 28, 11], fill=c)
+    d.rounded_rectangle([12, 0, 23, 9], radius=2, fill=c)
     d.rounded_rectangle([12, 8, 23, 20], radius=4, fill=c)
     d.polygon([(9, 21), (26, 21), (29, 58), (6, 58)], fill=c)
     d.rectangle([11, 58, 15, 69], fill=c); d.rectangle([19, 58, 23, 69], fill=c)
     if bundle:
-        d.ellipse([19, 28, 33, 38], fill=rgba((214, 200, 176)))
+        d.ellipse([19, 28, 33, 38], fill=rgba((214, 200, 176))); d.arc([19, 28, 33, 38], 20, 160, fill=rgba((160, 146, 128)))
         d.ellipse([27, 27, 33, 33], fill=rgba(FACE))
         d.line([29, 27, 27, 23], fill=rgba(BONE)); d.line([31, 27, 33, 23], fill=rgba(BONE))
         d.line([12, 26, 22, 38], fill=c, width=4)
-    out = outline(img, rgba((70, 76, 110)))
+    out = outline(img, rgba(rim))
     return out.transpose(FLIP) if flip else out
 
 
-# ============================================================ sets
+# ============================================================ décors
+def _coller(dst, tex, masque):
+    """Pose une matière seulement là où le masque (image 'L') est blanc."""
+    t = tex.copy(); t.putalpha(masque)
+    dst.alpha_composite(t)
+
+
+def _masque(f):
+    m = Image.new("L", (W, H), 0); f(ImageDraw.Draw(m)); return m
+
+
 @lru_cache(None)
-def _city():
+def ciel(haut, milieu, bas, seed=1, nuages=.5, teinte=(120, 130, 170)):
+    """Ciel en dégradé avec des bancs de nuages éclairés."""
+    s = dither_grad(W, H, [(0, haut), (.55, milieu), (1, bas)], 14)
+    b = bruit(W, H, 40, seed, 4, 2.6)
+    k = np.clip((b - .52) * 2.6, 0, 1) * nuages
+    lum = np.clip((b - np.roll(b, 3, 0)) * 9 + .5, 0, 1)
+    a = np.array(s).astype(np.float32)
+    c = np.array(teinte, np.float32) * (.55 + .75 * lum[:, :, None])
+    q = np.floor(k * 9 + BAYER[np.arange(H) % 4][:, np.arange(W) % 4]) / 9
+    a[:, :, :3] = a[:, :, :3] * (1 - q[:, :, None]) + c * q[:, :, None]
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+
+
+def lune(img, x, y, r, col=(244, 234, 212), halo=.5, soleil=False):
+    glow(img, x, y, r * 2.6, col, halo)
+    yy, xx = np.mgrid[0:H, 0:W]
+    d = np.hypot(xx - x, yy - y)
+    m = d <= r
+    n = bruit(W, H, max(5, int(r * .62)), 33, 4)
+    v = .86 - .30 * np.clip((n - .50) * 4.5, 0, 1) - .20 * np.clip((xx - x + yy - y) / (1.6 * r), 0, 1) - .16 * np.clip(d / r - .78, 0, 1) * 4 + (bruit(W, H, 3, 8, 1) - .5) * .06
+    for cx, cy, cr in ((-.45, .30, .13), (.30, .52, .16), (.50, -.20, .10), (-.18, -.55, .11), (.05, .10, .07), (-.62, -.12, .07)):      # cratères : un bord clair, un fond sombre
+        q = np.hypot(xx - x - cx * r, yy - y - cy * r) / max(1.0, cr * r)
+        v = v + np.where(q < .8, -.10, np.where(q < 1.15, .09 * np.sign(-(xx - x - cx * r) - (yy - y - cy * r) + .01), 0)) * (r > 25)
+    if soleil:
+        v = np.full((H, W), .95)
+    t = en_couleurs(np.clip(v, 0, .99).astype(np.float32), col, 9, eclat=.6, sombre=(90, 84, 120))
+    t.putalpha(Image.fromarray((m * 255).astype(np.uint8)))
+    img.alpha_composite(t)
+
+
+def stars(img, t, k=1.0, seed=5, ymax=170, n=80):
+    d = ImageDraw.Draw(img, 'RGBA')
+    r = rng(seed)
+    for i in range(int(n * k)):
+        x, y = r.randrange(W), r.randrange(ymax)
+        b = .55 + .45 * math.sin(t * 2 + i * 1.7)
+        d.point((x, y), fill=(226, 232, 255, int(230 * b)))
+        if i % 9 == 0:
+            for q in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                d.point(q, fill=(170, 190, 250, int(110 * b)))
+
+
+@lru_cache(None)
+def _tours():
     r = rng(1661)
     b = []
-    for lay, (n, hmin, hmax) in enumerate(((13, 60, 120), (10, 40, 96))):
+    for lay, (n, hmin, hmax) in enumerate(((13, 64, 126), (10, 40, 98))):
         x = -6
-        for i in range(n):
+        for _ in range(n):
             w = r.randint(13, 21)
             b.append((lay, x, w, r.randint(hmin, hmax), r.randint(0, 9999)))
             x += w + r.randint(-1, 3)
@@ -298,927 +364,1102 @@ def _city():
 
 
 def city(img, t, k, base=236, cx=90, small=1.0):
-    """Skyline; k (0..1) is the wave that turns towers into standing stones, spreading from cx."""
+    """La ville ; k (0..1) = l'onde qui change les tours en pierres levées, en partant de cx."""
     d = DR(img)
-    for lay, x, w, h, sd in _city():
+    for lay, x, w, h, sd in _tours():
         r = rng(sd)
-        dist = abs(x + w / 2 - cx) / 100
-        q = clamp(k * 2.2 - dist)
-        h = h * small
-        col = ((44, 50, 84), (26, 30, 56))[lay]
-        hh = lerp(h, 14 + (sd % 16), ease(q))
+        q = clamp(k * 2.2 - abs(x + w / 2 - cx) / 100)
+        h *= small
+        face_, cote, toit = ((48, 56, 96), (34, 40, 74), (76, 88, 138)) if lay == 0 else ((30, 34, 66), (20, 23, 48), (58, 66, 112))
+        hh = lerp(h, 14 + (sd % 16) * small, ease(q))
         if q < 0.98:
-            top = base - hh
-            jag = q * 6
-            d.polygon([(x, base), (x, top + r.uniform(0, jag)), (x + w * 0.5, top + r.uniform(0, jag)),
-                       (x + w, top + r.uniform(0, jag * 2)), (x + w, base)], fill=rgba(mix(col, (70, 80, 74), q)))
-            for wy in range(int(top) + 4, base - 3, 6):
-                for wx in range(int(x) + 3, int(x + w) - 3, 5):
-                    if r.random() < 0.62 * (1 - q * 1.4):
-                        d.rectangle([wx, wy, wx + 1, wy + 2], fill=rgba(AMBER if r.random() < 0.7 else (150, 220, 255)))
+            top = base - hh; jag = q * 7
+            p = (46, 56, 58)
+            d.polygon([(x, base), (x, top + r.uniform(0, jag)), (x + w * 0.5, top + r.uniform(0, jag)), (x + w, top + r.uniform(0, jag * 2)), (x + w, base)], fill=rgba(mix(face_, p, q)))
+            d.rectangle([x + w * .72, top + jag + 1, x + w, base], fill=rgba(mix(cote, (34, 42, 46), q)))
+            if q < .1:
+                d.line([x, top, x + w, top], fill=rgba(toit))
+                if sd % 3 == 0:
+                    d.line([x + w // 2, top - 9, x + w // 2, top], fill=rgba(toit))
+                    if int(t * 2 + sd) % 3 == 0:
+                        d.point((x + w // 2, top - 10), fill=rgba((255, 70, 70)))
+            for wy in range(int(top) + 4, base - 3, 5):
+                for wx in range(int(x) + 2, int(x + w) - 2, 4):
+                    if r.random() < 0.60 * (1 - q * 1.5):
+                        c = AMBER if r.random() < 0.7 else (150, 220, 255)
+                        d.rectangle([wx, wy, wx + 1, wy + 1], fill=rgba(c if r.random() < .8 else mix(c, face_, .5)))
         else:
-            d.polygon([(x + 2, base), (x + 4, base - hh), (x + w * 0.6, base - hh - 4), (x + w - 3, base)], fill=rgba((92, 100, 98)))
-            d.line([x + 5, base - 2, x + 6, base - hh + 2], fill=rgba((126, 134, 126)))
-        if 0.1 < q < 0.95:
-            for i in range(5):
-                px, py = x + r.random() * w, base - r.random() * h
-                d.rectangle([px, py + (t * 40 + i * 9) % 20, px + 1, py + (t * 40 + i * 9) % 20 + 1], fill=rgba((150, 140, 130)))
+            xb, tp = x + 2, base - hh
+            d.polygon([(xb, base), (xb + 2, tp + 2), (x + w * .55, tp - 3), (x + w - 3, base)], fill=rgba((104, 114, 112)))
+            d.polygon([(x + w * .55, tp - 3), (x + w - 3, base), (x + w * .5, base)], fill=rgba((62, 72, 78)))
+            d.line([xb + 2, base - 2, xb + 3, tp + 3], fill=rgba((158, 170, 160)))
+            d.line([xb, base - 1, x + w - 3, base - 1], fill=rgba(MOSS))
+        if 0.08 < q < 0.96:
+            for i in range(7):
+                px, py = x + r.random() * w, base - r.random() * h * (1 - q)
+                fy = py + (t * 46 + i * 9) % 26
+                if fy < base:
+                    d.rectangle([px, fy, px + r.randint(0, 2), fy + 1], fill=rgba((150, 150, 150)))
+            rr = 6 + 10 * math.sin(q * math.pi)
+            for j in range(3):
+                d.ellipse([x + j * w / 3 - rr * .6, base - rr * (.6 + .3 * j % 2), x + j * w / 3 + rr, base + 2], fill=(150, 150, 164, int(70 * math.sin(q * math.pi))))
 
 
+# ---- le bunker de la Zone C
 @lru_cache(None)
-def night_sky(a=(10, 14, 36), b=(40, 52, 92), c=(92, 98, 140)):
-    s = dither_grad(W, H, [(0, a), (0.55, b), (1, c)], 12)
-    return s
+def bunker():
+    fond = ciel((8, 14, 34), (30, 54, 78), (96, 116, 116), 3, .7, (110, 136, 156)).copy()
+    lune(fond, 38, 66, 15, (236, 240, 232), .45)
+    d = DR(fond)
+    r = rng(5)
+    for lay, (c, y, am) in enumerate((((40, 62, 78), 190, 11), ((28, 46, 60), 206, 8), ((18, 32, 44), 222, 6))):
+        pts = [(x, y + int(am * math.sin(x * 0.045 + lay * 2.1))) for x in range(0, W + 4, 3)]
+        d.polygon([(0, 262)] + pts + [(W, 262)], fill=rgba(c))
+        for (x, yy) in pts[::2]:                                                 # cime de sapins
+            hh = r.randint(5, 13) - lay
+            d.polygon([(x - 3, yy + 2), (x, yy - hh), (x + 3, yy + 2)], fill=rgba(c))
+    fond.alpha_composite(sol('terre', 72, (58, 66, 50), 12, recul=.8), (0, 248))
+    b = new(W, H)
+    dome = matiere('beton', W, H, (128, 138, 138), 8, taille=30)
+    a = np.array(dome).astype(np.float32)
+    yy, xx = np.mgrid[0:H, 0:W]
+    nx, ny = (xx - 144) / 70.0, (yy - 248) / 98.0
+    lum = np.clip(.98 - .52 * (nx * .75 + (ny + .5) * .55) - .28 * np.clip(np.hypot(nx, ny) - .7, 0, 1), .30, 1.35)
+    a[:, :, :3] = np.clip(a[:, :, :3] * lum[:, :, None], 0, 255)
+    dome = Image.fromarray(a.astype(np.uint8))
+    fissures(dome, 5, 11, (80, 160, 178, 240), 40)
+    salir(dome, (58, 92, 58), .60, 21, 20, (74, 150, W, 249))
+    _coller(b, dome, _masque(lambda m: (m.pieslice([74, 150, 214, 346], 180, 360, fill=255), m.rectangle([0, 249, W, H], fill=0))))
+    bd = DR(b)
+    bd.rectangle([99, 193, 137, 248], fill=rgba((40, 46, 54))); bd.rectangle([102, 196, 134, 248], fill=rgba((70, 80, 88)))
+    porte = matiere('metal', 26, 48, (92, 104, 112), 4, taille=13); salir(porte, RUST, .58, 3, 9)
+    b.alpha_composite(porte, (105, 200)); bd.line([118, 200, 118, 248], fill=rgba((24, 28, 36)))
+    bd.rectangle([108, 206, 115, 216], fill=rgba((20, 30, 40))); bd.rectangle([109, 207, 111, 209], fill=rgba((70, 96, 110)))
+    b = outline(b)
+    for i in range(12):
+        vine(b, 84 + i * 8.5, 178 - int(24 * math.sin((i + 1) / 13 * 3.1)), 34 + (i * 23) % 44, 90 + i, 1, 94, 0, mix(LEAF, LEAF_D, (i % 4) / 3), 3, i % 4 == 0)
+    bd = DR(b)
+    bd.rectangle([87, 178, 149, 192], fill=rgba((232, 188, 52)), outline=rgba(OUT[:3])); bd.line([88, 191, 148, 191], fill=rgba((170, 126, 30)))
+    b.alpha_composite(text_img("SITE-19 C", INK), (91, 180))
+    for (x0, y0, x1, y1, w) in ((151, 160, 155, 116, 7), (155, 122, 150, 84, 5), (155, 120, 172, 94, 4), (153, 112, 134, 92, 4)):       # l'arbre qui crève le toit
+        bd.line([x0, y0, x1, y1], fill=rgba((44, 34, 38)), width=w); bd.line([x0 - 2, y0, x1 - 1, y1], fill=rgba((92, 72, 62)))
+    for (x, y, rx, ry, sd) in ((170, 92, 17, 11, 3), (132, 88, 16, 11, 4), (150, 76, 22, 14, 5), (160, 60, 15, 10, 6)):
+        feuillage(b, x, y, rx, ry, sd, (56, 116, 70))
+    return fond, b
 
 
-def stars(img, t, k=1.0, seed=5, ymax=170, n=70):
-    d = DR(img)
-    r = rng(seed)
-    for i in range(int(n * k)):
-        x, y = r.randrange(W), r.randrange(ymax)
-        if math.sin(t * 2 + i * 1.7) > -0.5:
-            d.point((x, y), fill=rgba((226, 230, 255)))
-            if i % 11 == 0:
-                d.point([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], fill=rgba((130, 140, 190)))
-
-
-@lru_cache(None)
-def cell_bg():
-    """Cutaway: steel airlock on the left (x < 62), glass wall, and a room gone wild on the right."""
-    bg = new(W, H, rgba(STEEL_D))
-    d = DR(bg)
-    for y in range(40, 248, 26):                                      # airlock panels
-        d.rectangle([2, y, 60, y + 23], fill=rgba(STEEL))
-        d.line([2, y + 23, 60, y + 23], fill=rgba(STEEL_DD))
-        for px in (5, 57):
-            d.point((px, y + 3), fill=rgba((170, 184, 192)))
-    d.rectangle([0, 0, 62, 40], fill=rgba(STEEL_DD))
-    d.rectangle([8, 70, 40, 92], fill=rgba((230, 190, 50)))
-    bg.alpha_composite(text_img("BIO-C", INK), (10, 75))
-    d.rectangle([0, 248, 66, H], fill=rgba((74, 84, 96)))
-    for x in range(-20, 66, 12):
-        d.line([x, 248, x - 18, H], fill=rgba((60, 70, 82)))
-    # the room: raw stone, no more paint
-    d.rectangle([70, 0, W, 248], fill=rgba((96, 100, 92)))
-    r = rng(166)
-    for y in range(30, 248, 14):
-        x = 70 - r.randint(0, 14)
-        while x < W:
-            w = r.randint(14, 24)
-            c = mix((92, 98, 90), (124, 124, 108), r.random())
-            d.rounded_rectangle([max(71, x), y, min(W + 4, x + w - 2), y + 12], radius=2, fill=rgba(c))
-            x += w
-    d.rectangle([70, 0, W, 30], fill=rgba((52, 58, 56)))
-    d.pieslice([96, 52, 154, 110], 180, 360, fill=rgba((58, 60, 58)))  # arched skylight
-    d.rectangle([96, 80, 154, 122], fill=rgba((58, 60, 58)))
-    d.pieslice([100, 56, 150, 106], 180, 360, fill=rgba((60, 92, 130)))
-    d.rectangle([100, 80, 150, 118], fill=rgba((60, 92, 130)))
-    d.line([125, 56, 125, 118], fill=rgba((58, 60, 58)), width=2); d.line([100, 88, 150, 88], fill=rgba((58, 60, 58)), width=2)
-    # shelf with old books
-    d.rectangle([140, 160, 178, 163], fill=rgba((112, 78, 48)))
-    x = 142
-    for i in range(7):
-        w = 3 + i % 3; hh = 12 + (i * 5) % 7
-        d.rectangle([x, 160 - hh, x + w, 159], fill=rgba([(120, 50, 46), (58, 80, 96), (150, 120, 60), (80, 60, 84)][i % 4]))
-        x += w + 2
-    # wooden bench-bed with a wool blanket
-    d.rectangle([134, 226, 180, 232], fill=rgba((112, 78, 48))); d.rectangle([138, 232, 141, 248], fill=rgba((84, 58, 38)))
-    d.rounded_rectangle([134, 218, 182, 227], radius=3, fill=rgba((150, 90, 70)))
-    # earth and moss floor
-    d.rectangle([70, 248, W, H], fill=rgba((62, 56, 44)))
-    d.rectangle([70, 246, W, 252], fill=rgba(MOSS))
-    for i in range(90):
-        x, y = r.randrange(72, W), r.randrange(252, H)
-        d.rectangle([x, y, x + 2, y + 1], fill=rgba([(78, 70, 52), MOSS, (50, 46, 38)][i % 3]))
-    return bg
-
-
-def cell(t, light=1.0, rust=0.5, plants=1.0, warm=False):
-    img = cell_bg().copy()
-    d = DR(img)
-    glow(img, 125, 88, 40, (150, 200, 255), 0.10)
-    for i in range(9):
-        vine(img, 76 + i * 13, 28, 50 + (i * 37) % 80, 40 + i, plants, 90, t, mix(LEAF, LEAF_D, (i % 3) / 2), flower=i % 3 == 0)
-    fern(img, 172, 250, 34, 3, plants, t); fern(img, 82, 250, 24, 4, plants, t, LEAF_D); fern(img, 128, 252, 16, 9, plants, t)
-    grass(d, 71, W, 249, 12, t)
-    if light > 0:                                                    # moon / sun beam from the skylight
-        c = (255, 226, 160) if warm else (160, 210, 255)
-        d.polygon([(100, 116), (150, 116), (166, 250), (84, 250)], fill=rgba(c, int(46 * light)))
-    # airlock lamp
-    on = light > 0.5 and int(t * 13) % 17 != 0
-    d.rectangle([18, 40, 46, 44], fill=rgba((226, 246, 255) if on else (70, 80, 90)))
-    if on:
-        d.polygon([(18, 44), (46, 44), (62, 248), (0, 248)], fill=(210, 240, 255, 26))
-    # door frame + glass
-    d.rectangle([62, 0, 72, H], fill=rgba(STEEL_DD))
-    d.rectangle([64, 60, 70, 246], fill=rgba((170, 210, 220)))
-    d.rectangle([66, 60, 67, 246], fill=rgba((226, 246, 250)))
-    r = rng(77)
-    for i in range(int(130 * rust)):
-        x, y = r.choice([62, 63, 70, 71, 72]) + r.randint(-1, 1), r.randrange(30, 250)
-        s = r.randint(0, 2)
-        d.rectangle([x, y, x + s, y + s], fill=rgba(r.choice([RUST, RUST_D, (184, 110, 58)])))
-    for i, by in enumerate((78, 118, 158, 198, 236)):                # bolts
-        c = mix((190, 200, 208), RUST, clamp(rust * 1.3))
-        d.ellipse([60, by, 74, by + 8], fill=rgba(mix(STEEL_D, RUST_D, rust))); d.ellipse([64, by + 1, 70, by + 7], fill=rgba(c))
-        d.line([65, by + 4, 69, by + 4], fill=rgba(INK))
-    vine(img, 60, 250, 90, 21, plants * rust, -96, t, LEAF_D)
-    return img
-
-
-def dark(img, a):
-    img.alpha_composite(new(W, H, (6, 8, 16, int(clamp(a) * 255))))
-    return img
-
-
-@lru_cache(None)
-def convent_bg(night):
-    if night:
-        sky = dither_grad(W, H, [(0, (12, 16, 34)), (0.6, (36, 46, 70)), (1, (60, 72, 90))], 12)
-        hill, hill2, wall, roof = (28, 44, 46), (20, 32, 36), (66, 70, 82), (34, 36, 50)
-    else:
-        sky = dither_grad(W, H, [(0, (232, 170, 120)), (0.5, (250, 212, 150)), (1, (255, 236, 190))], 12)
-        hill, hill2, wall, roof = (150, 158, 84), (118, 134, 70), (206, 182, 148), (134, 92, 72)
-    d = DR(sky)
-    if not night:
-        d.ellipse([24, 90, 56, 122], fill=rgba((255, 244, 206)))
-    d.polygon([(0, 214)] + [(x, 206 - int(16 * math.sin(x * 0.018 + 0.4))) for x in range(0, W + 6, 6)] + [(W, H), (0, H)], fill=rgba(hill))
-    # the convent: nave, bell tower, arched windows
-    d.rectangle([88, 150, 168, 212], fill=rgba(wall))
-    d.polygon([(82, 152), (98, 124), (160, 124), (174, 152)], fill=rgba(roof))
-    d.rectangle([72, 100, 96, 214], fill=rgba(mix(wall, (0, 0, 0), 0.08)))
-    d.polygon([(68, 102), (84, 66), (100, 102)], fill=rgba(roof))
-    d.line([84, 56, 84, 66], fill=rgba(INK)); d.line([81, 59, 87, 59], fill=rgba(INK))
-    d.rectangle([80, 108, 88, 120], fill=rgba(INK)); d.rectangle([82, 111, 86, 116], fill=rgba((200, 160, 70)))
-    for wx in (106, 124, 142):
-        c = (255, 206, 120) if night else (120, 150, 170)
-        d.pieslice([wx, 160, wx + 10, 172], 180, 360, fill=rgba(c)); d.rectangle([wx, 166, wx + 10, 184], fill=rgba(c))
-        d.line([wx + 5, 160, wx + 5, 184], fill=rgba(roof)); d.line([wx, 173, wx + 10, 173], fill=rgba(roof))
-    d.pieslice([76, 176, 92, 194], 180, 360, fill=rgba((70, 44, 36))); d.rectangle([76, 185, 92, 214], fill=rgba((70, 44, 36)))
-    r = rng(8)
-    for _ in range(70):
-        x, y = r.randrange(74, 166), r.randrange(130, 210)
-        if sky.getpixel((x, y))[:3] == wall:
-            d.line([x, y, x + 3, y], fill=rgba(mix(wall, (0, 0, 0), 0.15)))
-    d.polygon([(0, 240)] + [(x, 236 + int(5 * math.sin(x * 0.05))) for x in range(0, W + 6, 6)] + [(W, H), (0, H)], fill=rgba(hill2))
-    d.polygon([(76, 214), (92, 214), (74, 262), (40, H), (0, H), (0, 300), (52, 256)], fill=rgba(mix(hill2, (200, 180, 150), 0.22)))
-    return sky
-
-
-def rain(img, t, n=70, col=(150, 170, 210, 120)):
-    d = ImageDraw.Draw(img, 'RGBA')
-    r = rng(3)
-    for i in range(n):
-        x = (r.uniform(0, W + 40) - t * 60) % (W + 40) - 10
-        y = (r.uniform(0, H) + t * r.uniform(260, 380)) % H
-        d.line([x, y, x - 2, y + 8], fill=col)
-
-
-@lru_cache(None)
-def cliff_bg():
-    """Cornwall, by night: a huge moon over the sea and a cliff."""
-    s = dither_grad(W, H, [(0, (14, 14, 40)), (0.5, (52, 46, 96)), (0.75, (110, 84, 130)), (1, (60, 50, 90))], 12)
-    d = DR(s)
-    for rr, a in ((92, 30), (82, 40), (72, 255)):
-        d.ellipse([90 - rr, 122 - rr, 90 + rr, 122 + rr], fill=(236, 226, 206, a))
-    for (x, y, q) in ((60, 90, 12), (112, 140, 16), (120, 84, 8), (70, 150, 9)):
-        d.ellipse([x - q, y - q, x + q, y + q], fill=rgba((216, 204, 188)))
-    d.rectangle([0, 226, W, 262], fill=rgba((44, 44, 84)))
-    r = rng(2)
-    for _ in range(60):
-        x, y = r.randrange(W), r.randrange(228, 262)
-        d.line([x, y, x + r.randint(3, 10), y], fill=rgba(r.choice([(110, 100, 140), (190, 176, 180), (60, 60, 104)])))
-    d.polygon([(0, 252), (40, 258), (96, 256), (140, 262), (W, 258), (W, H), (0, H)], fill=rgba((20, 22, 34)))
-    return s
-
-
-# ============================================================ S1 WARNING CARD, the city turns to stone, Zone C at dusk
-class E1:
-    dur = 9.8
-
-    def __init__(self):
-        sky = dither_grad(W, H, [(0, (18, 30, 52)), (0.5, (54, 92, 104)), (0.8, (150, 150, 110)), (1, (190, 160, 110))], 12)
-        d = DR(sky)
-        for lay, (c, y, a) in enumerate((((60, 92, 96), 196, 10), ((40, 66, 72), 214, 7))):
-            d.polygon([(0, 260)] + [(x, y + int(a * math.sin(x * 0.05 + lay * 2)) - (x * 7 + lay * 5) % 9) for x in range(0, W + 4, 4)] + [(W, 260)], fill=rgba(c))
-        d.rectangle([0, 248, W, H], fill=rgba((46, 58, 48)))
-        r = rng(19)
-        for i in range(110):
-            x, y = r.randrange(W), r.randrange(252, H)
-            d.line([x, y, x + 3, y], fill=rgba(r.choice([(60, 74, 54), (36, 46, 42), (78, 88, 58)])))
-        # broken road slab leading to the door
-        d.polygon([(0, 256), (120, 252), (126, 264), (0, 276)], fill=rgba((86, 90, 90)))
-        for x in (24, 58, 90):
-            d.line([x, 254, x + 6, 262, x + 2, 272], fill=rgba((46, 58, 48)))
-        b = new(W, H); bd = ImageDraw.Draw(b)
-        bd.pieslice([74, 150, 214, 346], 180, 360, fill=rgba((112, 122, 122)))          # concrete dome
-        bd.pieslice([82, 158, 206, 340], 180, 270, fill=rgba((134, 144, 140)))
-        for a in range(190, 360, 18):
-            bd.line([144, 248, 144 + math.cos(math.radians(a)) * 70, 248 + math.sin(math.radians(a)) * 98], fill=rgba((92, 102, 104)))
-        bd.rectangle([0, 249, W, H], fill=(0, 0, 0, 0))
-        bd.rectangle([102, 196, 134, 248], fill=rgba((70, 78, 84))); bd.rectangle([106, 200, 130, 248], fill=rgba((34, 40, 48)))
-        bd.rectangle([88, 180, 148, 193], fill=rgba((230, 190, 50))); b.alpha_composite(text_img("SITE-19 C", INK), (91, 181))
-        self.sky = sky
-        b = outline(b)
-        for i in range(8):                                                             # roots and ivy over the dome
-            vine(b, 92 + i * 12, 176 - int(20 * math.sin(i / 7 * 3.1)), 44 + (i * 23) % 36, 90 + i, 1, 96, 0, mix(LEAF, LEAF_D, (i % 3) / 2), 3, i % 2 == 0)
-        d2 = ImageDraw.Draw(b)
-        d2.line([152, 158, 156, 110, 150, 84], fill=rgba((62, 46, 42)), width=5)       # a tree bursting through the roof
-        d2.line([155, 120, 172, 96], fill=rgba((62, 46, 42)), width=3); d2.line([154, 112, 136, 92], fill=rgba((62, 46, 42)), width=3)
-        for (x, y, q) in ((150, 78, 19), (170, 90, 15), (132, 88, 14), (158, 64, 13)):
-            d2.ellipse([x - q, y - q * 0.7, x + q, y + q * 0.7], fill=rgba(LEAF_D))
-            d2.ellipse([x - q + 2, y - q * 0.7, x + q * 0.4, y + q * 0.2], fill=rgba(LEAF))
-        d2.rectangle([88, 180, 148, 193], fill=rgba((230, 190, 50)), outline=rgba(OUT[:3])); b.alpha_composite(text_img("SITE-19 C", INK), (91, 181))
-        self.dome = b
-
-    def lamp(self, img, x, on, t, k=0.0):
-        d = DR(img)
-        d.rectangle([x, 168, x + 2, 252], fill=rgba((52, 56, 66))); d.line([x, 168, x + 12, 164], fill=rgba((52, 56, 66)), width=2)
-        d.rectangle([x + 9, 164, x + 17, 167], fill=rgba((255, 232, 170) if on else (70, 70, 76)))
-        if on:
-            glow(img, x + 13, 168, 16, AMBER, 0.3)
-            d.polygon([(x + 9, 168), (x + 17, 168), (x + 34, 252), (x - 8, 252)], fill=(255, 220, 140, 40))
-        vine(img, x + 1, 252, 80 * k, 61, 1.0, -90, t, LEAF, 3, True)
-
-    def frame(self, t0):
-        layer = new(W, H)
-        if fx.warning_card(layer, ("THÈMES SENSIBLES", "MORT D'UN PARENT"), t0):
-            return new(W, H, rgba(BLACK)), None, layer, {}
-        t = t0 - 2.4
-        if t < 3.4:                                                   # HOOK: a wave erases the city
-            k = ease((t - 0.7) / 2.3)
-            img = night_sky().copy()
-            stars(img, t, k)
-            city(img, t, k)
-            d = DR(img)
-            d.rectangle([0, 236, W, H], fill=rgba(mix((22, 26, 48), (40, 62, 48), k)))
-            rg = rng(41)
-            for i in range(70):                                       # street lights / grass
-                x, y = rg.randrange(W), rg.randrange(243, 318)
-                if k * 2.2 < abs(x - 90) / 100 + 0.2:
-                    d.rectangle([x, y, x + 2, y], fill=rgba((230, 170, 90)))
-                else:
-                    d.line([x, y, x + 1, y - 5], fill=rgba(LEAF))
-            if 0 < k < 1:
-                q = k * 2.2 * 100
-                d.ellipse([90 - q, 236 - q * 0.35, 90 + q, 236 + q * 0.35], outline=rgba(STAR, 160), width=2)
-            g = big_shadow(t, 1, (12, 12, 22))
-            paste(img, g, 68, 300 - 84)
-            once('wave', 'reveal', t=2.4 + 0.7)
-            for i in range(6):
-                once(('fall', i), 'thud' if i % 2 else 'static', t=2.4 + 0.9 + i * 0.33)
-            if 0.7 < t < 1.1:
-                img = shake(img, t, 2)
-            ti = text_img("DR PIXEL", (244, 242, 236), shadow=(22, 18, 36), scale=3)
-            ty = int(lerp(-40, 40, ease_out(t / 0.4)))
-            paste(layer, ti, (W - ti.width) // 2, ty)
-            st = text_img("ÉPISODE 27", LEAF_L, shadow=(22, 18, 36))
-            if t > 0.35:
-                paste(layer, st, (W - st.width) // 2, ty + 44)
-            return img, (1 + 0.12 * ease(t / 3.4), 90, 250), layer, {'vignette': 0.45, 'tension': 0.5 * k}
-        t -= 3.4                                                      # Zone C at dusk
-        img = self.sky.copy()
-        d = DR(img)
-        d.polygon([(0, 206), (W, 190), (W, 204), (0, 222)], fill=(210, 220, 200, int(30 + 14 * math.sin(t))))
-        img.alpha_composite(self.dome)
-        off = t > 2.0 and not (2.3 < t < 2.4)
-        self.lamp(img, 22, True, t); self.lamp(img, 74, not off, t, ease((t - 1.7) / 1.6))
-        if t > 2.0:
-            once('lampoff', 'buzz', t=5.8 + 2.0); once('lampoff2', 'switch', t=5.8 + 2.4)
-        x = lerp(-34, 44, min(1, t / 2.6))
-        if t < 2.6:
-            spr, _ = doctor(phase=(x / 26) % 1, prop='bag')
-        else:
-            spr, _ = doctor(prop='bag', blink=auto_blink(t, 2.4), mouth='open' if 2.8 < t < 3.6 else 'neutral', bob=1 if t < 2.75 else 0)
-        ground_shadow(img, x + 18, 258, 18, light_x=36)
-        paste(img, spr, x, 258 - 64)
-        grass(DR(img), 0, W, 292, 31, t, (34, 50, 44), 12)
-        fireflies(img, t, 6, (10, 170, 170, 280))
-        cut = 2.6 < t < 3.9
-        if cut:                                                       # cut-in: a flower on the dead lamp
-            img = crop2(img, 48, 150, 60, 107)
-        else:
-            caption(layer, "SITE-19 - ZONE BIO C", 5.8 + 0.4, t0, y=22, accent=LEAF)
-        return img, None if cut else (1 + 0.16 * ease((t - 3.9) / 3), 110, 220), layer, {'vignette': 0.4}
-
-
-# ============================================================ S2 THE CORRIDOR: metal on the left, wilderness on the right
+# ---- le couloir : métal propre à gauche, jungle à droite
 WW = 640
 
 
 @lru_cache(None)
 def tunnel():
-    bg = new(WW, H, rgba((128, 146, 152)))
-    d = DR(bg)
-    d.rectangle([0, 0, WW, 70], fill=rgba((58, 70, 82)))
-    d.rectangle([0, 70, WW, 76], fill=rgba((86, 102, 112)))
-    for x in range(0, WW, 40):                                        # ribs of the tunnel, hex panels
-        d.polygon([(x + 4, 84), (x + 36, 84), (x + 40, 130), (x + 36, 176), (x + 4, 176), (x, 130)], fill=rgba((146, 164, 168)))
-        d.line([x + 4, 84, x + 36, 84], fill=rgba((184, 200, 202)))
-        d.rectangle([x - 2, 70, x + 1, 252], fill=rgba((82, 98, 110)))
-    d.rectangle([0, 186, WW, 196], fill=rgba((230, 190, 50)))
-    for x in range(0, WW, 14):
-        d.polygon([(x, 196), (x + 6, 186), (x + 12, 186), (x + 6, 196)], fill=rgba((40, 40, 50)))
-    d.rectangle([0, 252, WW, H], fill=rgba((92, 104, 112)))
-    for x in range(0, WW, 20):
-        d.line([x, 252, x - 26, H], fill=rgba((76, 88, 98)))
-    d.line([0, 252, WW, 252], fill=rgba((46, 56, 66)))
-    d.rectangle([0, 40, WW, 46], fill=rgba((120, 134, 140))); d.rectangle([0, 52, WW, 55], fill=rgba((160, 90, 60)))
-    r = rng(15)
-    for i in range(1500):                                             # rust, then moss and cracks, denser to the right
-        x = int(WW * (0.30 + 0.70 * math.sqrt(r.random()))); y = r.randrange(40, 252)
-        s = r.randint(0, 3)
-        d.rectangle([x, y, x + s, y + r.randint(0, 2)], fill=rgba(r.choice([RUST, RUST_D, (176, 104, 56), MOSS])))
-    for x in range(330, WW, 6):
-        if r.random() < (x - 300) / 300:
-            my = 256 + r.randint(0, 50) * (x - 300) // 340; d.ellipse([x - r.randint(8, 18), my - 2, x + r.randint(8, 18), my + 3], fill=rgba(r.choice([MOSS, (54, 84, 56), (80, 70, 50)])))
-    d.rectangle([252, 252, 256, H], fill=rgba(P['red']))              # the 15 m line
-    d.rectangle([232, 206, 276, 236], fill=rgba((250, 246, 236)))
-    d.rectangle([232, 206, 276, 212], fill=rgba(P['red']))
-    bg.alpha_composite(text_img("15 M", INK, scale=1), (243, 217))
-    return outline(bg)
+    mur = matiere('metal', WW, 252, (120, 138, 148), 7, taille=40, n=9)
+    d = DR(mur)
+    ombrer(mur, (0, 60, WW, 252), 'haut', .55, 50)
+    plafond = matiere('beton', WW, 62, (66, 78, 92), 9)
+    mur.paste(plafond, (0, 0))
+    for (y, h, c) in ((38, 9, (128, 144, 152)), (51, 5, (168, 92, 56)), (60, 4, (84, 100, 116))):       # tuyaux
+        for q in range(h):
+            k = math.sin((q + .7) / h * math.pi)
+            d.line([0, y + q, WW, y + q], fill=rgba(mix((22, 26, 40), mix(c, (240, 246, 250), .35 if q == h // 3 else 0), .35 + .65 * k)))
+        for x in range(18, WW, 74):
+            d.rectangle([x, y - 1, x + 4, y + h], fill=rgba(mix(c, (20, 24, 36), .45))); d.line([x, y, x, y + h - 1], fill=rgba(mix(c, (255, 255, 255), .25)))
+    d.rectangle([0, 186, WW, 197], fill=rgba((226, 184, 52)))
+    for x in range(-14, WW, 14):
+        d.polygon([(x, 197), (x + 7, 186), (x + 14, 186), (x + 7, 197)], fill=rgba((36, 36, 48)))
+    d.line([0, 185, WW, 185], fill=rgba((244, 220, 130))); d.line([0, 198, WW, 198], fill=rgba((40, 48, 62)))
+    d.rectangle([0, 246, WW, 251], fill=rgba((52, 62, 76))); d.line([0, 246, WW, 246], fill=rgba((116, 132, 144)))
+    for x in range(110, 260, 150):                                                  # porte de service
+        d.rectangle([x, 120, x + 38, 246], fill=rgba((44, 54, 68))); mur.alpha_composite(matiere('metal', 32, 120, (104, 118, 130), 3, taille=16), (x + 3, 126))
+        d.rectangle([x + 10, 140, x + 28, 156], fill=rgba((24, 34, 48))); d.line([x + 12, 154, x + 20, 142], fill=rgba((86, 116, 134)))
+        d.rectangle([x + 30, 186, x + 32, 194], fill=rgba((214, 220, 226)))
+    salir(mur, RUST, lambda u: .86 - .46 * min(1, u * 1.5), 31, 17, (225, 34, WW, 250), .85)
+    salir(mur, MOSS, lambda u: .92 - .50 * min(1, u * 1.35), 42, 24, (240, 34, WW, 250), .9)
+    fissures(mur, 9, 5, (330, 70, WW, 246), 50)
+    d = DR(mur)
+    d.rectangle([232, 204, 276, 236], fill=rgba((244, 240, 230)), outline=rgba(OUT[:3])); d.rectangle([233, 205, 275, 211], fill=rgba(P['red']))
+    d.line([233, 235, 275, 235], fill=rgba((190, 184, 172)))
+    mur.alpha_composite(text_img("15 M", INK), (243, 217))
+    return mur
 
 
-def corridor(t, camx, grow=1.0, dead_from=300, lit=1.0, actors=()):
+def corridor(t, camx, dead_from=300, lit=1.0, actors=(), grow=1.0, ambiance=(.26, .31, .44), extra=()):
     camx = clamp(camx, 0, WW - W)
-    w = tunnel().crop((int(camx), 0, int(camx) + W, H))
-    d = DR(w)
-    for i in range(10):                                               # neons, dead past the line
+    im = new(W, H)
+    im.paste(tunnel().crop((int(camx), 0, int(camx) + W, 252)), (0, 0))
+    im.alpha_composite(sol('metal', 68, (104, 118, 130), 6, dx=int(camx), taille=40, recul=1.0), (0, 252))
+    d = DR(im)
+    if camx > 120:                                                                  # terre et mousse qui gagnent le sol
+        r = rng(71)
+        for i in range(46):
+            wx = 300 + r.random() * 340; y = r.uniform(253, 316); p = 1 + (y - 252) / 26
+            x = (wx - camx - 90) * p + 90
+            if r.random() < (wx - 280) / 330 and -40 < x < W + 40:
+                w = r.uniform(7, 20) * p * .6
+                d.ellipse([x - w, y - 1.6 * p, x + w, y + 1.6 * p], fill=rgba(mix(MOSS, (60, 54, 40), r.random() * .8), 210))
+    r_line = (254 - camx - 90)
+    if -160 < r_line < 160:                                                         # la ligne rouge des 15 mètres
+        d.polygon([(r_line + 88, 252), (r_line + 93, 252), (r_line * 3.4 + 98, H), (r_line * 3.4 + 82, H)], fill=rgba((206, 44, 56)))
+    lampes = []
+    for i in range(10):
         lx = 24 + i * 66 - camx
-        if -40 < lx < W + 20:
-            ok = 24 + i * 66 < dead_from
-            on = lit > 0 and (ok or (int(t * 11 + i * 5) % 13 == 0))
-            if not ok and on:
+        if -70 < lx < W + 50:
+            vive = 24 + i * 66 < dead_from
+            f = (1.0 if vive else (.75 if int(t * 11 + i * 5) % 17 == 0 else 0)) * lit
+            if not vive and f:
                 once(('bz', i, int(t * 2)), 'buzz')
-            d.rectangle([lx, 74, lx + 30, 78], fill=rgba((230, 250, 255) if on else (70, 84, 88)))
-            if on:
-                d.polygon([(lx, 78), (lx + 30, 78), (lx + 52, 252), (lx - 22, 252)], fill=(214, 244, 255, 30))
-    for i in range(26):
-        vx = 300 + i * 14
-        if -20 < vx - camx < W + 20:
-            vine(w, vx - camx, 60 + (i * 7) % 12, 30 + (i * 41) % 90 * min(1, i / 8 + 0.3), 200 + i, grow, 90, t,
-                 mix(LEAF, LEAF_D, (i % 4) / 3), 3, i % 5 == 0)
-    for i in range(11):
-        vx = 330 + i * 31
-        if -30 < vx - camx < W + 30:
-            fern(w, vx - camx, 256, 14 + i * 2, 300 + i, grow, t, mix(LEAF, LEAF_D, (i % 3) / 2))
+            d.rectangle([lx - 1, 72, lx + 31, 79], fill=rgba((44, 52, 64)))
+            d.rectangle([lx, 74, lx + 30, 77], fill=rgba((238, 250, 255) if f else (70, 82, 92)))
+            if f:
+                lampes.append((lx + 15, 92, 118, COLD, .92 * f)); lampes.append((lx + 15, 262, 84, COLD, .55 * f, .34))
+                faisceau(im, lx + 15, 78, math.pi / 2, 200, .26, COLD, .20 * f, 15)
+    for i in range(30):
+        vx = 296 + i * 12 - camx
+        if -20 < vx < W + 20:
+            vine(im, vx, 58 + (i * 7) % 14, 26 + (i * 41) % 96 * min(1, i / 8 + 0.3), 200 + i, grow, 90, t, mix(LEAF, LEAF_D, (i % 4) / 3), 3, i % 5 == 0, 1 + (i % 7 == 0))
+    for i in range(14):
+        vx = 324 + i * 25 - camx
+        if -30 < vx < W + 30:
+            fern(im, vx, 254, 13 + i * 1.9, 300 + i, grow, t, mix(LEAF, LEAF_D, (i % 3) / 2))
     for f in actors:
-        f(w, camx)
-    return w
+        f(im, camx)
+    reflet(im, 253, .34)
+    eclairer(im, lampes + list(extra), ambiance)
+    poussieres(im, t, 6, 26)
+    return im
 
 
 def cam_box(img, x, y, t, k, led):
-    """Security camera with a plant sprouting from the lens."""
+    """Caméra de surveillance dont l'objectif bourgeonne."""
     d = DR(img)
-    d.rectangle([x + 6, y - 14, x + 9, y], fill=rgba((60, 70, 80)))
-    d.rounded_rectangle([x - 4, y, x + 20, y + 12], radius=2, fill=rgba(OUT[:3]))
-    d.rounded_rectangle([x - 3, y + 1, x + 19, y + 11], radius=2, fill=rgba(mix((200, 208, 212), RUST, 0.55 * k)))
-    d.rectangle([x - 8, y + 2, x - 3, y + 10], fill=rgba((36, 40, 50)))
+    d.rectangle([x + 6, y - 14, x + 9, y], fill=rgba((60, 70, 80))); d.line([x + 6, y - 14, x + 6, y], fill=rgba((110, 124, 136)))
+    corps = matiere('metal', 24, 11, mix((196, 206, 212), RUST, .5 * k), 5, taille=30, n=7)
+    d.rounded_rectangle([x - 5, y - 1, x + 21, y + 12], radius=2, fill=rgba(OUT[:3]))
+    img.alpha_composite(corps, (int(x - 3), int(y)))
+    if k > .2:
+        salir(img, RUST, .74 - .22 * k, 8, 7, (int(x - 3), int(y), int(x + 21), int(y + 11)))
+    d.line([x - 2, y, x + 19, y], fill=rgba((236, 242, 246)))
+    d.rectangle([x - 9, y + 2, x - 4, y + 9], fill=rgba((30, 34, 46))); d.rectangle([x - 9, y + 4, x - 8, y + 7], fill=rgba((86, 126, 160)))
     d.rectangle([x + 15, y + 3, x + 16, y + 4], fill=rgba((255, 60, 60) if led else (60, 30, 34)))
+    if led:
+        glow(img, x + 15.5, y + 3.5, 9, (255, 60, 60), .6)
     if k > 0:
-        for i, a in enumerate((150, 185, 215, 120)):
+        for i, a in enumerate((150, 185, 215, 120, 240)):
             vine(img, x - 6, y + 6, 12 + i * 5, 500 + i, k, a, t, LEAF, 2, i in (0, 2))
 
 
+# ---- la cellule en coupe : sas d'acier à gauche, pierre et forêt à droite
+@lru_cache(None)
+def cell_bg():
+    bg = matiere('metal', W, H, (110, 126, 140), 3, taille=31, n=9)
+    d = DR(bg)
+    bg.paste(matiere('beton', 64, 42, (58, 68, 82), 4), (0, 0)); d.line([0, 42, 62, 42], fill=rgba((24, 30, 42)))
+    d.rectangle([7, 69, 41, 93], fill=rgba(OUT[:3])); d.rectangle([8, 70, 40, 92], fill=rgba((230, 188, 50))); d.line([9, 71, 39, 71], fill=rgba((255, 230, 130)))
+    bg.alpha_composite(text_img("BIO-C", INK), (10, 75))
+    bg.paste(sol('metal', 72, (92, 104, 118), 5, w=66, fuite=62, taille=26), (0, 248))
+    mur = matiere('pierre', 112, 248, (128, 126, 112), 166, n=9)
+    salir(mur, (74, 104, 66), .58, 6, 26)
+    bg.paste(mur, (70, 0))
+    bg.paste(matiere('bois', 112, 28, (84, 62, 48), 2, taille=9), (70, 0)); ombrer(bg, (70, 28, W, 248), 'haut', .55, 40)
+    d.pieslice([94, 50, 156, 112], 180, 360, fill=rgba((52, 52, 54))); d.rectangle([94, 80, 156, 124], fill=rgba((52, 52, 54)))
+    d.arc([94, 50, 156, 112], 180, 360, fill=rgba((150, 148, 132))); d.line([92, 124, 158, 124], fill=rgba((160, 156, 138))); d.line([92, 125, 158, 125], fill=rgba((40, 40, 48)))
+    ci = ciel((28, 40, 70), (66, 90, 122), (132, 158, 178), 8, .6, (176, 190, 210))
+    vit = _masque(lambda m: (m.pieslice([99, 55, 151, 107], 180, 360, fill=255), m.rectangle([99, 80, 151, 119], fill=255)))
+    _coller(bg, ci, vit)
+    d.line([125, 55, 125, 119], fill=rgba((40, 40, 46)), width=2); d.line([99, 88, 151, 88], fill=rgba((40, 40, 46)), width=2)
+    d.rectangle([138, 160, 179, 164], fill=rgba((108, 74, 46))); d.line([138, 160, 179, 160], fill=rgba((168, 122, 78))); d.line([138, 165, 179, 165], fill=rgba((34, 28, 32)))
+    x = 141
+    for i in range(8):
+        w = 3 + i % 3; hh = 12 + (i * 5) % 7
+        c = [(136, 54, 48), (60, 86, 106), (164, 130, 64), (92, 66, 98), (70, 104, 76)][i % 5]
+        d.rectangle([x, 160 - hh, x + w, 159], fill=rgba(c)); d.line([x, 160 - hh, x, 159], fill=rgba(mix(c, (255, 240, 210), .4))); d.line([x + 1, 163 - hh, x + w, 163 - hh], fill=rgba(mix(c, AMBER, .6)))
+        x += w + 1
+    lit = matiere('bois', 48, 8, (124, 86, 54), 7, taille=8); bg.alpha_composite(lit, (133, 226)); d.rectangle([137, 233, 141, 248], fill=rgba((74, 52, 38)))
+    d.rounded_rectangle([133, 216, 184, 227], radius=3, fill=rgba((150, 86, 70))); d.line([135, 217, 180, 217], fill=rgba((196, 128, 104)))
+    for q in range(137, 180, 6):
+        d.line([q, 218, q - 1, 226], fill=rgba((122, 66, 58)))
+    bg.paste(sol('terre', 72, (86, 76, 54), 9, w=110, fuite=54), (70, 248))
+    for i in range(26):
+        r = rng(i + 400); x, y = r.uniform(72, W), r.uniform(250, 316)
+        d.ellipse([x - 9, y - 2, x + 9, y + 2], fill=rgba(mix(MOSS, (40, 60, 44), r.random()), 190))
+    ombrer(bg, (72, 60, 96, 248), 'gauche', .5, 22)
+    return bg
+
+
+def cell(t, light=1.0, rust=0.5, warm=False, plants=1.0, actors=(), nuit=0.0, lampe=None):
+    """light : lampe du sas ; warm : jour doré par la fenêtre ; nuit 0..1 : obscurité."""
+    im = cell_bg().copy()
+    d = DR(im)
+    for i in range(12):
+        vine(im, 75 + i * 9.4, 24, 44 + (i * 37) % 92, 40 + i, plants, 90, t, mix(LEAF, LEAF_D, (i % 3) / 2), 3, i % 3 == 0)
+    fern(im, 174, 252, 34, 3, plants, t); fern(im, 80, 252, 26, 4, plants, t, LEAF_D); fern(im, 150, 252, 17, 9, plants, t)
+    grass(d, 71, W, 250, 12, t)
+    on = (light if lampe is None else lampe) * (0 if int(t * 13) % 23 == 0 else 1)
+    d.rectangle([16, 40, 48, 46], fill=rgba((40, 48, 60))); d.rectangle([18, 42, 46, 44], fill=rgba((236, 250, 255) if on > .3 else (70, 80, 90)))
+    d.rectangle([61, 0, 73, H], fill=rgba((44, 54, 68))); d.line([61, 0, 61, H], fill=rgba((92, 108, 122))); d.line([73, 0, 73, H], fill=rgba((22, 26, 38)))
+    d.rectangle([64, 60, 70, 246], fill=rgba((164, 206, 220))); d.rectangle([66, 60, 67, 246], fill=rgba((226, 246, 250))); d.line([70, 60, 70, 246], fill=rgba((96, 132, 150)))
+    if rust > 0:
+        salir(im, RUST, .74 - .30 * rust, 77, 8, (60, 24, 75, 252), .95)
+    for i, by in enumerate((78, 118, 158, 198, 236)):
+        c = mix((190, 200, 208), RUST, clamp(rust * 1.2))
+        d.ellipse([60, by, 74, by + 8], fill=rgba(mix((60, 72, 86), (92, 50, 36), rust))); d.ellipse([64, by + 1, 70, by + 7], fill=rgba(c))
+        d.point([(65, by + 2), (66, by + 2), (65, by + 3)], fill=rgba(mix(c, (255, 250, 235), .55))); d.line([65, by + 4, 69, by + 4], fill=rgba(INK))
+    vine(im, 60, 250, 96, 21, plants * rust, -96, t, LEAF_D)
+    for f in actors:
+        f(im)
+    jour = (255, 220, 150) if warm else (150, 196, 255)
+    q = (1 - nuit)
+    for dx, f in ((-13, .30), (9, .38)):
+        faisceau(im, 125 + dx, 100, math.pi / 2 + .10, 176, .13, jour, f * (.45 + .55 * q), 11)
+    eclairer(im, [(32, 60, 128, COLD, 1.15 * on), (32, 250, 60, COLD, .5 * on, .4), (125, 88, 96, jour, .95 * (.5 + .5 * q)), (122, 236, 74, jour, .95 * (.35 + .65 * q), .7)],
+             tuple(lerp(a, b, nuit) for a, b in zip((.44, .44, .46) if warm else (.32, .38, .48), (.13, .17, .28))))
+    poussieres(im, t, 8, 26, zone=(74, 60, W, 250))
+    return im
+
+
+# ---- le couvent
+@lru_cache(None)
+def convent_bg(night):
+    if night:
+        s = ciel((8, 12, 28), (26, 36, 62), (54, 66, 90), 5, .9, (70, 84, 118)).copy()
+        herbe, mur, toit, bois = (34, 54, 50), (92, 98, 116), (52, 56, 78), (74, 46, 38)
+    else:
+        s = ciel((226, 146, 104), (250, 204, 140), (255, 236, 190), 6, .8, (255, 226, 180)).copy()
+        lune(s, 38, 104, 17, (255, 246, 214), .8, soleil=True)
+        herbe, mur, toit, bois = (128, 148, 76), (206, 182, 148), (146, 92, 72), (96, 58, 42)
+    d = DR(s)
+    loin = mix(herbe, (60, 80, 120) if night else (250, 206, 150), .55)
+    d.polygon([(0, 226)] + [(x, 196 - int(12 * math.sin(x * 0.026 + 2))) for x in range(0, W + 6, 6)] + [(W, 230), (0, 230)], fill=rgba(loin))
+    d.polygon([(0, 214)] + [(x, 206 - int(16 * math.sin(x * 0.018 + 0.4))) for x in range(0, W + 6, 6)] + [(W, H), (0, H)], fill=rgba(mix(herbe, loin, .35)))
+    s.alpha_composite(sol('terre', 92, herbe, 14, recul=.7), (0, 228))
+    pi = matiere('pierre', W, H, mur, 12, taille=9, n=8); to = matiere('brique', W, H, toit, 3, taille=5, n=7)
+    nef = _masque(lambda m: m.rectangle([88, 150, 168, 213], fill=255)); clo = _masque(lambda m: m.rectangle([72, 100, 96, 215], fill=255))
+    tn = _masque(lambda m: m.polygon([(82, 152), (98, 122), (160, 122), (176, 152)], fill=255)); tc = _masque(lambda m: m.polygon([(67, 103), (84, 62), (101, 103)], fill=255))
+    b = new(W, H)
+    _coller(b, pi, nef); _coller(b, to, tn); _coller(b, pi, clo); _coller(b, to, tc)
+    ombrer(b, (88, 150, 168, 214), 'haut', .5, 16); ombrer(b, (97, 150, 112, 214), 'gauche', .5, 14); ombrer(b, (86, 60, 101, 215), 'droite', .45, 14)
+    bd = DR(b)
+    bd.rectangle([79, 107, 89, 121], fill=rgba(INK)); bd.ellipse([81, 110, 87, 117], fill=rgba((212, 168, 72))); bd.point((82, 112), fill=rgba((255, 236, 170)))
+    for wx in (104, 122, 140, 156):
+        c = (255, 206, 118) if night else (126, 160, 184)
+        bd.pieslice([wx - 1, 159, wx + 11, 172], 180, 360, fill=rgba((40, 36, 44))); bd.rectangle([wx - 1, 165, wx + 11, 186], fill=rgba((40, 36, 44)))
+        bd.pieslice([wx, 160, wx + 10, 172], 180, 360, fill=rgba(c)); bd.rectangle([wx, 166, wx + 10, 184], fill=rgba(c))
+        bd.line([wx + 5, 160, wx + 5, 184], fill=rgba((40, 36, 44))); bd.line([wx, 173, wx + 10, 173], fill=rgba((40, 36, 44))); bd.line([wx - 2, 186, wx + 12, 186], fill=rgba(mix(mur, (255, 255, 255), .3)))
+    bd.pieslice([74, 174, 94, 196], 180, 360, fill=rgba((44, 34, 36))); bd.rectangle([74, 185, 94, 214], fill=rgba((44, 34, 36)))
+    bd.pieslice([76, 176, 92, 194], 180, 360, fill=rgba(bois)); bd.rectangle([76, 185, 92, 214], fill=rgba(bois))
+    for q in (80, 84, 88):
+        bd.line([q, 178, q, 214], fill=rgba(mix(bois, (0, 0, 0), .35)))
+    b = outline(b)
+    bd = DR(b); bd.line([84, 50, 84, 62], fill=rgba((210, 190, 120) if night else INK)); bd.line([80, 54, 88, 54], fill=rgba((210, 190, 120) if night else INK))
+    s.alpha_composite(b)
+    d = DR(s)
+    che = mix(herbe, (200, 180, 150) if not night else (120, 124, 140), .42)
+    d.polygon([(76, 215), (92, 215), (80, 250), (46, H), (-14, H), (0, 296), (52, 252)], fill=rgba(che))
+    r = rng(4)
+    for i in range(70):
+        y = r.uniform(217, 318); k = (y - 215) / 105
+        x = lerp(84, 10, k) + r.uniform(-1, 1) * lerp(7, 30, k)
+        d.line([x, y, x + 1 + 3 * k, y], fill=rgba(mix(che, (20, 22, 34) if r.random() < .6 else (255, 244, 220), .3)))
+    return s
+
+
+def rain(img, t, n=80, col=(170, 192, 230)):
+    d = ImageDraw.Draw(img, 'RGBA')
+    r = rng(3)
+    for i in range(n):
+        v = r.uniform(.6, 1.3)
+        x = (r.uniform(0, W + 40) - t * 70 * v) % (W + 40) - 10
+        y = (r.uniform(0, H) + t * 330 * v) % H
+        d.line([x, y, x - 2.4 * v, y + 9 * v], fill=col + (int(90 * v),))
+    for i in range(16):                                                     # éclaboussures
+        xx, yy = (i * 37 + int(t * 9) * 31) % W, 246 + (i * 23) % 70
+        d.line([xx, yy, xx + 3, yy], fill=col + (130,)); d.point((xx + 1, yy - 2), fill=col + (120,))
+
+
+# ---- la falaise de Cornouailles
+@lru_cache(None)
+def cliff_bg():
+    s = ciel((10, 10, 34), (52, 42, 96), (130, 92, 138), 12, .8, (104, 88, 150)).copy()
+    lune(s, 90, 122, 72, (240, 230, 208), .55)
+    mer = np.clip(.30 + (bruit(W, 40, 3, 5, 2, 7.0) - .5) * .7, 0, .99)
+    yy, xx = np.mgrid[0:40, 0:W]
+    mer = np.clip(mer + np.clip(1 - np.abs(xx - 90) / (30 + yy * 1.6), 0, 1) * .42 * (bruit(W, 40, 2, 6, 1, 6.0) > .52), 0, .99)
+    s.paste(en_couleurs(mer.astype(np.float32), (74, 78, 140), 8, eclat=.9), (0, 226))
+    h_ = bruit(W, 70, 11, 21, 4, 1.8)
+    gy, gx = np.gradient(h_ * 9)
+    roc = en_couleurs(np.clip(.40 + (h_ - .5) * .4 - gy * .34 - gx * .16, 0, .99).astype(np.float32), (62, 64, 90), 8, eclat=.4)
+    m = _masque(lambda q: q.polygon([(0, 252), (22, 256), (40, 254), (70, 259), (96, 255), (118, 260), (140, 257), (162, 262), (W, 257), (W, H), (0, H)], fill=255))
+    r_ = new(W, H); r_.paste(roc, (0, 250)); _coller(s, r_, m)
+    ombrer(s, (0, 262, W, H), 'bas', .85, 58)
+    return s
+
+
+def lampadaire(img, x, on, t, k=0.0):
+    d = DR(img)
+    d.rectangle([x, 168, x + 2, 254], fill=rgba((44, 50, 62))); d.line([x, 168, x, 254], fill=rgba((96, 108, 122)))
+    d.line([x, 169, x + 12, 164], fill=rgba((44, 50, 62)), width=2); d.rectangle([x - 2, 250, x + 4, 256], fill=rgba((40, 46, 58)))
+    d.rectangle([x + 8, 162, x + 18, 165], fill=rgba((52, 58, 72))); d.rectangle([x + 9, 165, x + 17, 167], fill=rgba((255, 238, 180) if on else (70, 72, 82)))
+    if on:
+        faisceau(img, x + 13, 167, math.pi / 2, 120, .30, AMBER, .42, 5)
+    vine(img, x + 1, 254, 86 * k, 61, 1.0, -90, t, LEAF, 3, True)
+
+
+@lru_cache(None)
+def panier(k=0.0):
+    """Un panier d'osier, une enfant endormie dans une couverture, deux petits bois. k : lumière de la porte derrière."""
+    im = new(68, 62); d = ImageDraw.Draw(im)
+    d.ellipse([12, 20, 58, 46], fill=rgba((206, 194, 172))); d.ellipse([12, 24, 40, 46], fill=rgba((176, 162, 144))); d.arc([14, 21, 56, 44], 200, 330, fill=rgba((244, 236, 216)))
+    for q in (20, 26, 33):
+        d.line([q, 26, q + 6, 40], fill=rgba((150, 136, 124)))
+    for (a, b) in (((34, 20), (28, 10)), ((30, 13), (25, 14)), ((50, 19), (56, 9)), ((54, 12), (59, 13))):                # bois naissants
+        d.line([a, b], fill=rgba(BONE), width=2)
+    d.ellipse([28, 15, 56, 41], fill=rgba((238, 198, 166))); d.ellipse([28, 20, 40, 40], fill=rgba((216, 164, 136))); d.ellipse([33, 17, 54, 36], fill=rgba((246, 212, 182)))
+    d.pieslice([27, 13, 57, 37], 190, 350, fill=rgba((164, 88, 54))); d.ellipse([31, 20, 54, 38], fill=rgba((246, 212, 182)))
+    for x, y in ((36, 19), (41, 18), (47, 19), (51, 21)):
+        d.line([x, y - 3, x - 2, y + 3], fill=rgba((196, 114, 70)))
+    d.arc([34, 25, 41, 31], 20, 160, fill=rgba((96, 52, 50)), width=1); d.arc([45, 25, 52, 31], 20, 160, fill=rgba((96, 52, 50)), width=1)
+    d.ellipse([32, 30, 37, 34], fill=rgba((240, 168, 150))); d.ellipse([49, 30, 54, 34], fill=rgba((240, 168, 150))); d.line([42, 31, 44, 31], fill=rgba((206, 150, 128))); d.arc([41, 32, 46, 36], 20, 160, fill=rgba((186, 96, 92)))
+    d.polygon([(8, 36), (60, 36), (56, 58), (12, 58)], fill=rgba((142, 98, 58)))
+    for y in range(37, 58, 4):
+        for x in range(8, 60, 6):
+            o = 3 if (y // 4) % 2 else 0
+            if 9 + (y - 36) * .2 < x + o < 57 - (y - 36) * .2:
+                d.line([x + o, y, x + o + 3, y], fill=rgba((196, 146, 92))); d.line([x + o, y + 2, x + o + 3, y + 2], fill=rgba((92, 60, 40)))
+    d.rectangle([6, 34, 62, 38], fill=rgba((176, 126, 76))); d.line([6, 34, 62, 34], fill=rgba((230, 184, 124))); d.line([6, 38, 62, 38], fill=rgba((84, 54, 38)))
+    d.polygon([(20, 36), (48, 36), (44, 46), (34, 43), (26, 47)], fill=rgba((206, 194, 172))); d.line([(26, 47), (34, 43), (44, 46)], fill=rgba((150, 136, 124)))
+    return outline(im)
+
+
+def lettre(t, k=1.0, nom=0, fleur=0.0):
+    """Gros plan sur la lettre : papier froissé sur la mousse, écriture illisible, la signature, puis une fleur qui pousse."""
+    img = _table_mousse().copy()
+    d = DR(img)
+    p = [(17, 92), (162, 84), (166, 238), (22, 247)]
+    d.polygon([(x + 5, y + 6) for x, y in p], fill=(6, 8, 12, 150))
+    pap = en_couleurs(np.clip(.74 + (bruit(W, H, 34, 9, 3) - .5) * .30 + (bruit(W, H, 3, 10, 1) - .5) * .05, 0, .99).astype(np.float32), (238, 226, 198), 9, eclat=.8)
+    _coller(img, pap, _masque(lambda m: m.polygon(p, fill=255)))
+    d.line([(17, 92), (162, 84)], fill=rgba((255, 250, 234))); d.line([(19, 168), (164, 160)], fill=(150, 136, 116, 120)); d.line([(19, 169), (164, 161)], fill=(255, 252, 238, 150))
+    for i in range(6):
+        y = 108 + i * 12; x = 32; r = rng(i + 3)
+        while x < 146 - (i * 17) % 30 and (i * 0.09 + x / 1500) < k:
+            w = r.randint(5, 14)
+            pts = [(x + q * .5, y - (x + q * .5) * .055 + 4 + math.sin(q * .85 + i) * 1.5 - (3 if (q + i * 3 + w) % 11 == 0 else 0)) for q in range(w * 2)]
+            d.line(pts, fill=rgba((58, 60, 112)))
+            x += w + 4
+    if nom:
+        im = text_img("TON PÈRE"[:nom], (44, 44, 100), scale=2).rotate(3, expand=True, resample=Image.NEAREST)
+        paste(img, im, 56, 188)
+    if fleur > 0:
+        for i, a in enumerate((-118, -92, -66, -40)):
+            vine(img, 132 + i * 3, 250, 34 + i * 7, 610 + i, clamp(fleur * 1.4 - i * .12), a, t, LEAF, 3, True, 2)
+    eclairer(img, [(92, 150, 150, AMBER, 1.05)], (.36, .38, .52))
+    return img
+
+
+@lru_cache(None)
+def _table_mousse():
+    im = matiere('terre', W, H, (62, 80, 52), 17)
+    salir(im, MOSS, .46, 5, 26); salir(im, (96, 128, 70), .66, 6, 9)
+    for i in range(16):
+        r = rng(900 + i); x, y = r.choice((r.uniform(-4, 14), r.uniform(168, 184), r.uniform(0, W))), r.uniform(0, H)
+        if not (14 < x < 166 and 84 < y < 250):
+            fern(im, x, y, r.uniform(12, 22), 40 + i, 1, 0, mix(LEAF, LEAF_D, r.random()))
+    return im
+
+
+def dossier(t, tampon=0.0):
+    """Le dossier de la Coalition, sous une lampe de bureau. tampon 0..1 : il tombe."""
+    img = _bureau().copy()
+    d = DR(img)
+    if tampon > 0:
+        st = text_img("ÉLIMINER", (206, 30, 42), scale=2)
+        box = new(st.width + 14, st.height + 8); bd = ImageDraw.Draw(box)
+        bd.rectangle([0, 0, box.width - 1, box.height - 1], outline=rgba((206, 30, 42)), width=2); bd.rectangle([3, 3, box.width - 4, box.height - 4], outline=rgba((206, 30, 42)))
+        box.alpha_composite(st, (7, 2))
+        a = np.array(box); us = bruit(box.width, box.height, 4, 3, 2) < .24; a[us, 3] = a[us, 3] // 4                      # encre usée
+        box = Image.fromarray(a)
+        n = lerp(2.2, 1.0, ease_out(tampon))
+        box = box.resize((int(box.width * n), int(box.height * n)), Image.NEAREST).rotate(9, expand=True, resample=Image.NEAREST)
+        paste(img, box, 92 - box.width / 2, 238 - box.height / 2)
+    sw = math.sin(t * 1.1) * 8
+    eclairer(img, [(88 + sw, 150, 172, (255, 222, 164), 1.22)], (.16, .15, .24))
+    return img
+
+
+@lru_cache(None)
+def _bureau():
+    img = matiere('bois', W, H, (112, 70, 50), 4, taille=26)
+    d = DR(img)
+    d.polygon([(20, 80), (168, 72), (172, 274), (26, 284)], fill=(8, 5, 10, 150))
+    _coller(img, matiere('platre', W, H, (178, 138, 86), 3), _masque(lambda m: (m.polygon([(12, 66), (162, 60), (166, 264), (18, 272)], fill=255), m.polygon([(96, 63), (108, 52), (146, 50), (152, 61)], fill=255))))
+    _coller(img, matiere('platre', W, H, (232, 224, 204), 8, contraste=.6), _masque(lambda m: m.polygon([(20, 74), (156, 69), (160, 258), (24, 263)], fill=255)))
+    d.line([(20, 74), (156, 69)], fill=rgba((255, 252, 240)))
+    img.alpha_composite(text_img("KTE-9927", (40, 36, 48), scale=2), (32, 80)); img.alpha_composite(text_img("DOSSIER SECRET", (160, 36, 46)), (32, 108))
+    d.rectangle([31, 123, 87, 187], fill=rgba((248, 246, 240)), outline=rgba((120, 112, 110)))
+    ph = closeup(None, 0.0, 'calme', light='froid', shot=(19, 28, 44), yaw=.3, blink=False, derive=0, **ELLE).crop((0, 0, 52, 60)).convert('L')
+    a = np.asarray(ph).astype(np.float32) / 255
+    img.alpha_composite(en_couleurs(np.clip(a * 1.25 + .05, 0, .99), (142, 128, 116), 7, eclat=.6), (33, 125))          # photo d'identité, en noir et blanc
+    d.rectangle([46, 118, 72, 126], fill=(196, 200, 204, 230)); d.line([46, 118, 72, 118], fill=rgba((240, 244, 248)))              # trombone, adhésif
+    for i in range(7):
+        w = 54 - (i * 13) % 22
+        d.rectangle([94, 128 + i * 9, 94 + w, 131 + i * 9], fill=rgba((26, 24, 34) if i in (1, 4) else (150, 142, 134)))
+    img.alpha_composite(text_img("MENACE : NIVEAU 4", (40, 36, 48)), (34, 194))
+    for i in range(5):
+        d.rectangle([34 + i * 14, 210, 44 + i * 14, 218], fill=rgba(P['red'] if i < 4 else (200, 190, 172)), outline=rgba((90, 30, 40)))
+    return img
+
+
+@lru_cache(None)
+def _homme():
+    return fx.agrandir(man(True, rim=(150, 180, 210)), 2).resize((60, 124), Image.NEAREST)
+
+
+@lru_cache(None)
+def elle_de_dos(e):
+    """Sa silhouette vue de dos, au premier plan ; e = force de la lumière de l'onde sur ses bords."""
+    c = mix((120, 140, 210), STAR, e)
+    return face.visage(scale=27, w=W, h=H, ox=90, oy=228, yaw=math.pi - .001, lumiere=(0, .6, .8), ambiance=.05, force=.05, teinte=((.5, .55, .9), (.7, .8, 1.1)),
+                    contre=(((-.75, .45, -.45), c, .75 + .25 * e), ((.75, .45, -.45), c, .75 + .25 * e)), **ELLE)
+
+
+# ============================================================ S1 AVERTISSEMENT, la ville devient pierre, la Zone C, il lève les yeux
+class E1:
+    dur, apres = 9.9, .5
+
+    def ville(self, t, w):
+        k = ease((t - w) / 2.2)
+        img = ciel((8, 12, 34), (30, 44, 92), (92, 100, 150), 2, .6).copy()
+        stars(img, t, k); lune(img, 146, 128, 10)
+        city(img, t, k)
+        rue = sol('beton', 84, (44, 52, 80), 3); pre = sol('terre', 84, (56, 92, 58), 5)
+        q = k * 2.2 * 100
+        m = Image.new("L", (W, 84), 0); ImageDraw.Draw(m).ellipse([90 - q, -q * .42, 90 + q, q * .42], fill=255)
+        rue.paste(pre, (0, 0), m); img.paste(rue, (0, 236))
+        reflet(img, 236, .62 * (1 - k) + .12, rugueux=.6)
+        d = DR(img)
+        if 0 < k < 1:                                                 # l'anneau de lumière
+            for w, a in ((5, 60), (3, 120), (1, 255)):
+                d.ellipse([90 - q, 238 - q * .42, 90 + q, 238 + q * .42], outline=STAR + (int(a * (1 - k * .5)),), width=w)
+            for i in range(26):
+                an = i / 26 * math.tau
+                x, y = 90 + math.cos(an) * q, 238 + math.sin(an) * q * .42
+                d.line([x, y, x, y - 5 - 6 * abs(math.sin(t * 20 + i * 2))], fill=STAR + (150,))
+        if k > .3:
+            grass(DR(img), 0, W, 318, 41, t, (40, 84, 60), 20)
+        e = math.sin(clamp(k) * math.pi)
+        glow(img, 90, 238, 40 + 60 * e, STAR, .8 * e)
+        paste(img, elle_de_dos(round(e * 4) / 4), 0, 0)
+        return img, k
+
+    def zone_c(self, t, b):
+        fond, dome = bunker()
+        img = fond.copy()
+        brume(img, t, 172, 258, (150, 184, 196), .55)
+        img.alpha_composite(dome)
+        morte = t > 1.25 and not (1.45 < t < 1.55)
+        lampadaire(img, 20, True, t); lampadaire(img, 70, not morte, t, ease((t - 1.0) / 1.5))
+        if t > 1.25:
+            once('lampoff', 'buzz', t=b + 1.25); once('lampoff2', 'switch', t=b + 1.55); once('pousse', 'scurry', t=b + 1.3)
+        x = lerp(-34, 40, min(1, t / 2.0))
+        spr, _ = doctor(phase=(x / 26) % 1 if t < 2.0 else None, prop='bag')
+        ground_shadow(img, x + 18, 260, 18, light_x=34)
+        paste(img, spr, x, 260 - 64)
+        grass(DR(img), 0, W, 300, 31, t, (30, 52, 44), 12)
+        L = [(33, 176, 96, AMBER, 1.25), (33, 258, 56, AMBER, .9, .36), (118, 186, 40, (190, 220, 255), .35), (38, 66, 80, (220, 230, 240), .5)]
+        if not morte:
+            L += [(83, 176, 90, AMBER, 1.1), (83, 258, 52, AMBER, .8, .36)]
+        eclairer(img, L, (.40, .48, .62))
+        fireflies(img, t, 6, (10, 180, 172, 292), 16)
+        return img
+
+    def frame(self, t0):
+        layer = new(W, H)
+        if fx.warning_card(layer, ("THÈMES SENSIBLES", "MORT D'UN PARENT"), t0):
+            return new(W, H, rgba(BLACK)), None, layer, {'bloom': 0}
+        onde = clamp(quand("toute l'humanité", -.1, 3.4), 3.0, 4.1)    # l'onde part sur ces mots
+        b, c = minutage(("ce soir", -.2, 5.9), ("lui rend visite", -.35, 8.0), mini=2.0)
+        b = max(b, onde + 2.35); c = max(c, b + 2.0)
+        if t0 < b:                                                    # ACCROCHE : une onde efface la ville
+            t, w = t0 - 2.4, onde - 2.4
+            img, k = self.ville(t, w)
+            once('wave', 'reveal', t=onde)
+            for i in range(7):
+                once(('fall', i), 'thud' if i % 2 else 'static', t=onde + .2 + i * .29)
+            titre(layer, t, 27, LEAF_L, fin=b - 2.4 - .5)
+            ch = math.exp(-(t - w) * 5) if t > w else 0
+            return img, (1 + .16 * ease(t / (b - 2.4)), 90, 236), layer, {'vignette': .4, 'tension': .3 * k, 'choc': ch}
+        if t0 < c:
+            img = self.zone_c(t0 - b, b)
+            caption(layer, "SITE-19 - ZONE BIO C", b + .3, t0, y=22, accent=LEAF)
+            return img, (1 + .08 * ease((t0 - b) / 2.2), 100, 220), layer, {'vignette': .4}
+        tt = t0 - c                                                   # il lève les yeux vers l'arbre
+        img, cam = reaction(self.zone_c(2.3, b), tt, 'calme', 'curieux', t0=.30, light={**face.LUMIERES['froid'], 'contre': (((-.85, .35, -.35), AMBER, .9),)},
+                            look=(.10, .26), pitch=.05, bubble='?', bubble_t=.75)
+        once('hm', 'boop', t=c + .75)
+        fireflies(img, tt, 9, (4, 30, 176, 130), 7)
+        return img, cam, layer, {'vignette': .4}
+
+
+# ============================================================ S2 LE COULOIR : le métal, la ligne rouge, puis la jungle
 class E2:
-    dur = 11.0
+    dur, apres = 12.0, .4
 
     def frame(self, t):
         layer = new(W, H)
-        fxd = {'vignette': 0.45, 'tension': 0.0}
+        fxd = {'vignette': 0.42, 'tension': 0.0}
         cam = None
 
-        def doc(x, **kw):
+        def doc(x, rim=None, **kw):
             def f(img, camx):
-                spr, _ = doctor(**kw)
-                ground_shadow(img, x - camx + 18, 254, 18)
-                paste(img, spr, x - camx, 254 - 64)
+                spr, _ = doctor(rim=rim, **kw)
+                ground_shadow(img, x - camx + 18, 255, 18)
+                paste(img, spr, x - camx, 255 - 64)
             return f
-        if t < 3.0:                                                   # wide travelling through clean metal
-            x = lerp(-20, 118, t / 3.0)
-            img = corridor(t, x - 60, actors=[doc(x, phase=(x / 26) % 1, prop='bag')])
-            dl = DR(img)
+        a, b, c, d, e = minutage(("à moins de", -.15, 2.9), ("d'elle", -.1, 4.5), ("a fabriqué", -.05, 6.1), ("état sauvage", -.1, 8.2), ("les machines", -.15, 9.4), mini=1.15)
+        if t < a:                                                     # travelling dans le métal propre
+            x = lerp(-20, 128, t / a)
+            img = corridor(t, x - 60, actors=[doc(x, phase=(x / 26) % 1, prop='bag')], extra=[(x - clamp(x - 60, 0, WW) + 18, 215, 50, COLD, .30)])
+            av = new(W, H); dr = ImageDraw.Draw(av)
             for k in range(3):
-                px = (k * 170 - x * 1.7) % 510 - 60
-                dl.rectangle([px, 0, px + 14, H], fill=rgba((26, 32, 42))); dl.rectangle([px + 2, 0, px + 3, H], fill=rgba((46, 56, 68)))
-            caption(layer, "SCP-166 : À 30 MÈTRES", 0.5, t, y=22, accent=LEAF)
-        elif t < 4.4:                                                 # cut-in: his foot over the red line
-            x = lerp(222, 246, (t - 3.0) / 1.4)
-            img = crop2(corridor(t, 170, actors=[doc(x, phase=(x / 26) % 1, prop='bag')]), 50, 180, 60, 107)
-            once('line', 'boop', t=3.7); once('line2', 'hit', t=3.75)
-            fxd['tension'] = 0.35 if t > 3.7 else 0
-        elif t < 6.8:                                                 # past the line: neons die, leaves in the foreground
-            x = lerp(300, 400, (t - 4.4) / 2.4)
-            img = corridor(t, x - 60, actors=[doc(x, phase=(x / 26) % 1, prop='bag')])
-            dark(img, 0.24)
-            front_leaves(img, x * 1.8, 4)
-            caption(layer, "ZONE DES 15 MÈTRES", 4.7, t, y=22, accent=P['red'], glitch=True)
+                px = (k * 190 - x * 2.1) % 570 - 90
+                dr.rectangle([px, 0, px + 26, H], fill=rgba((14, 18, 30))); dr.rectangle([px + 3, 0, px + 5, H], fill=rgba((52, 66, 88)))
+            fxd['avant'] = (av, 2.6)
+            caption(layer, "SCP-166 : À 30 MÈTRES", 0.4, t, y=22, accent=LEAF)
+        elif t < b:                                                   # plan de coupe au ralenti : le pied passe la ligne
+            tt = t - a                                                # il avance, hésite devant la ligne, puis la franchit
+            pas = max(.75, b - a - .85); fr = pas + .22
+            arret = .58 < tt < pas
+            x = 204 + 34 * min(tt, .58) + 30 * max(0, tt - pas)
+            img = crop2(corridor(t, 170, actors=[doc(x, phase=None if arret else (x / 26) % 1, prop='bag', bob=1 if .58 < tt < .72 else 0)], ambiance=(.46, .50, .60)), 44, 182, 60, 107)
+            once('line', 'boop', t=a + fr); once('line2', 'hit', t=a + fr + .03)
+            fxd['tension'] = 0.35 if tt > fr else 0
+            fxd['choc'] = .5 * math.exp(-(tt - fr) * 8) if tt > fr else 0
+            cam = (1 + .06 * ease(tt / (b - a)), 100, 190)
+        elif t < c:                                                   # les néons meurent, les feuilles passent devant nous
+            x = 300 + 42 * (t - b)
+            img = corridor(t, x - 60, actors=[doc(x, phase=(x / 26) % 1, prop='bag')], ambiance=(.24, .32, .40), extra=[(78, 214, 66, (190, 240, 210), .55)])
+            fxd['avant'] = (feuilles_proches(x * 2.2, t), 2.4)
+            caption(layer, "ZONE DES 15 MÈTRES", b + .15, t, y=22, accent=P['red'], glitch=True)
             fxd['tension'] = 0.3
-        elif t < 8.6:                                                 # detail: the camera flowers and dies
-            tt = t - 6.8
-            img = corridor(t, 420)
-            cam_box(img, 96, 100, t, ease((tt - 0.15) / 1.1), tt < 0.9 and int(t * 6) % 2)
-            dark(img, 0.12)
-            img = crop2(img, 62, 60, 60, 107)
-            once('cam', 'static', t=7.7); once('grow1', 'creak', t=7.0); once('grow2', 'scurry', t=7.3)
-        else:                                                         # he stops; the wilderness closes behind him
-            tt = t - 8.6
-            img = corridor(t, 440, actors=[doc(506, front='down', prop='bag', blink=auto_blink(t, 2.2),
-                                                mouth='open' if tt < 1.4 else 'neutral', bob=1 if tt < 0.15 else 0)])
-            cam_box(img, 118, 100, t, 1, False)
-            for i in range(4):
-                vine(img, 14 + i * 14, 256, 60, 700 + i, ease((tt - 0.3 - i * 0.2) / 1.4), -90, t, LEAF, 3, True)
+        elif t < d:                                                   # il remonte ses lunettes, inquiet, sous un néon qui lâche
+            tt = t - c
+            fl = (.35 if int(t * 13) % 7 in (0, 2) else 1.0) if tt < 1.5 else .8
+            if fl < .5:
+                once(('neon', int(t * 5)), 'buzz')
+            img = corridor(t, 440, lit=fl, ambiance=(.42, .52, .56))
+            img = closeup(img, tt, 'curieux', 'inquiet', round(clamp((tt - .9) / .3) * 4) / 4, light='neon', dim=fl, yaw=.62, geste='lunettes', gk=clamp((tt - .10) / .75), glint=(tt - .85) / .5 if .85 < tt < 1.35 else None,
+                          look=(.02, .05) if tt < 1.4 else (-.30, .02))
+            once('lun', 'switch', t=c + .85)
+            cam = (1 + .10 * ease(tt / 2.2), 90, 165)
+            fxd['tension'] = .25
+        elif t < e:                                                   # la jungle se referme derrière lui
+            tt = t - d
+            img = corridor(t, 440, actors=[doc(506, front='down', prop='bag', blink=auto_blink(t, 2.2), mouth='open' if tt < .9 else 'neutral', bob=1 if tt < 0.15 else 0),
+                                           lambda im, c_: [vine(im, 4 + i * 11, 256, 82, 700 + i, ease((tt - i * 0.08) / .9), -90, t, LEAF, 3, True, 2) for i in range(6)]],
+                           ambiance=(.24, .34, .40), extra=[(84, 214, 78, (200, 244, 214), .85)])
             for i in range(5):
-                once(('sprout', i), 'scurry' if i % 2 else 'hop', t=8.9 + i * 0.3)
-            dark(img, 0.3)
-            fireflies(img, t, 9, (10, 90, 170, 240), 8)
-            cam = (1 + 0.2 * ease(tt / 3), 85, 200)
-            fxd['tension'] = 0.35
+                once(('sprout', i), 'scurry' if i % 2 else 'hop', t=d + .05 + i * 0.16)
+            fireflies(img, t, 9, (10, 90, 170, 240), 9)
+            cam = (1.05 + 0.24 * ease(tt / 1.6), 85, 205)
+            fxd['avant'] = (feuilles_proches(200 + tt * 14, t, 6), 2.4)
+            fxd['tension'] = 0.3
+        else:                                                         # la caméra s'éteint sur « meurent », fleurit sur « des plantes »
+            tt = t - e
+            mort = max(.5, quand("meurent", .12, e + .9) - e); pousse = max(mort + .3, quand("des plantes", -.1, e + 1.6) - e)
+            k = ease((tt - pousse) / 1.5)
+            img = corridor(t, 420, lit=.45, actors=[lambda im, c_: cam_box(im, 96, 104, t, max(k, .30 * ease((tt - mort) / .3)) if tt > mort else 0, tt < mort and int(t * 6) % 2)], ambiance=(.44, .50, .56), extra=[(92, 104, 66, COLD, .74 if tt < mort else .58)])
+            img = crop2(img, 62, 62, 60, 107)
+            once('cam', 'static', t=e + mort); once('cam2', 'switch', t=e + mort + .04); once('grow1', 'creak', t=e + pousse); once('grow2', 'scurry', t=e + pousse + .35); once('grow3', 'chime', t=e + pousse + 1.0)
+            if mort < tt < mort + .12:
+                img = shake(img, t, 1)
+            cam = (1 + .20 * ease(tt / 4.0), 92, 140)
+            fxd['tension'] = .15
         return img, cam, layer, fxd
 
 
-# ============================================================ S3 THE AIRLOCK: the lamp dies, the metal crumbles, something stands up
+# ============================================================ S3 LE SAS : la lampe meurt, le métal s'effrite, quelque chose se lève
 class E3:
-    dur = 9.4
+    dur, apres = 9.9, .7
 
     def frame(self, t):
         layer = new(W, H)
-        fxd = {'vignette': 0.55, 'tension': 0.2}
+        fxd = {'vignette': 0.5, 'tension': 0.2}
         cam = None
-        if t < 2.4:                                                   # wide; the lamp fails
-            on = t < 1.5 and not (0.9 < t < 1.0 or 1.2 < t < 1.3)
-            img = cell(t, 1.0 if on else 0.0, 0.3 + 0.1 * t)
-            spr, _ = doctor(prop='bag', blink=auto_blink(t, 2), mouth='neutral' if on else 'open')
-            ground_shadow(img, 28, 250, 18)
-            paste(img, spr, 10, 250 - 64)
-            r = DR(img)
-            r.rectangle([73, 0, W, H], fill=(6, 10, 18, 200))
-            if not on:
-                dark(img, 0.62)
-            for i, bt in enumerate((0.9, 1.2)):
+        nuit = max(1.2, quand("s'éteint", .08, 2.2))
+        a, b, c, d = minutage(("le métal", -.1, 3.3), ("et dans le noir", -.1, 4.9), ("avec des bois", -1.0, 7.0), ("avec des bois", .1, 8.1), mini=1.0)
+        a = max(a, nuit + .45); b = max(b, a + 1.1); c = max(c, b + 1.9); d = max(d, c + 1.0)
+        if t < a:                                                     # la lampe lâche sur « s'éteint »
+            on = t < nuit and not (nuit - .6 < t < nuit - .5 or nuit - .3 < t < nuit - .2)
+
+            def doc(im):
+                spr, _ = doctor(prop='bag', blink=auto_blink(t, 2), mouth='neutral' if on else 'open')
+                ground_shadow(im, 28, 252, 18); paste(im, spr, 10, 252 - 64)
+            img = cell(t, 1.0 if on else 0.0, 0.3 + 0.1 * t, nuit=.86 if on else 1.0, actors=[doc])
+            for i, bt in enumerate((nuit - .6, nuit - .3)):
                 once(('fl', i), 'buzz', t=bt)
-            once('out', 'switch', t=1.5)
-            caption(layer, "SAS DE SÉCURITÉ", 0.3, t, y=22, accent=STEEL)
-            cam = (1 + 0.1 * t / 2.4, 60, 200)
-        elif t < 4.2:                                                 # macro: rust eats the bolts, one falls
-            tt = t - 2.4
-            img = cell(t, 0.0, 0.5 + 0.5 * ease(tt / 1.4))
+            once('out', 'switch', t=nuit)
+            caption(layer, "SAS DE SÉCURITÉ", 0.2, t, y=22, accent=STEEL)
+            cam = (1 + 0.14 * t / a, 60, 205)
+        elif t < b:                                                   # gros plan : la rouille mange les boulons
+            tt = t - a
+            img = cell(t, 0.0, 0.45 + 0.55 * ease(tt / 1.2), nuit=0, lampe=1.0)
             d = DR(img)
-            fall = max(0, tt - 0.9)
-            d.rectangle([60, 158, 74, 167], fill=rgba(RUST_D)); d.rectangle([65, 160, 69, 165], fill=rgba((20, 14, 16)))
-            by = 159 + 200 * fall * fall
-            d.ellipse([64 + fall * 6, by, 70 + fall * 6, by + 6], fill=rgba((184, 110, 58)))
+            fall = max(0, tt - 0.75)
+            d.ellipse([60, 158, 74, 166], fill=rgba((60, 34, 28))); d.rectangle([65, 160, 69, 165], fill=rgba((14, 10, 14)))
+            by = 159 + 210 * fall * fall
+            d.ellipse([64 + fall * 6, by, 70 + fall * 6, by + 6], fill=rgba((186, 112, 60))); d.point((66 + fall * 6, by + 1), fill=rgba((250, 200, 140)))
             r = rng(int(t * 12))
-            for _ in range(10):
-                d.point((60 + r.randrange(16), 150 + r.randrange(80)), fill=rgba((200, 130, 70)))
-            img = dark(img, 0.12)
+            for _ in range(14):
+                d.point((58 + r.randrange(20), 146 + r.randrange(90)), fill=rgba((216, 140, 76)))
             img = crop2(img, 38, 124, 60, 107)
-            once('rust', 'creak', t=2.5); once('bolt', 'clank', t=3.8); once('bolt2', 'clank', t=4.05)
+            once('rust', 'creak', t=a + .1); once('bolt', 'clank', t=a + 1.05); once('bolt2', 'clank', t=a + 1.3)
             for i in range(4):
-                once(('crumb', i), 'paper', t=2.7 + i * 0.3)
+                once(('crumb', i), 'paper', t=a + .2 + i * 0.25)
             fxd['tension'] = 0.35
-        elif t < 6.4:                                                 # in the dark, something rises. Hooves.
-            tt = t - 4.2
-            img = cell(t, 0.0, 1.0)
-            dark(img, 0.55)
-            d = DR(img)
-            d.polygon([(100, 118), (150, 118), (166, 250), (84, 250)], fill=(130, 190, 220, 34))
-            k = ease((tt - 0.3) / 1.4)
-            g = silhouette(girl(0, 'stand', blink=False), (8, 10, 18))
-            lay = new(W, H)
-            paste(lay, g, 100, lerp(214, 250 - 84, k))
-            lay.paste((0, 0, 0, 0), (0, 250, W, H))
+            cam = (1 + .10 * tt / 1.6, 90, 150)
+        elif t < c:                                                   # par-dessus son épaule : dans le noir, ça se lève
+            tt = t - b
+            leve = clamp(quand("quelque chose", -.1, b + .8) - b, .35, max(.4, c - b - 1.45))
+            k = ease((tt - leve) / 1.05)
+            img = cell(t, 0.0, 1.0, nuit=.50, actors=[lambda im: (glow(im, 126, 178, 64, (150, 200, 240), .95), faisceau(im, 122, 60, math.pi / 2, 240, .16, (170, 214, 255), .42, 14))])
+            img = crop2(img, 64, 112, 90, 160)
+            g = en_pied('elle', 17, 176, False, (18, 19, 44), (150, 204, 236), False)
+            lay = new(W, H); paste(lay, g, 124 - g.width // 2, lerp(262, 106, k)); lay.paste((0, 0, 0, 0), (0, 282, W, H))
             img.alpha_composite(lay)
-            fern(img, 112, 254, 20, 51, 1, t, (16, 28, 28)); fern(img, 134, 254, 22, 52, 1, t, (16, 28, 28))
-            sp, _ = doctor(front='down', prop='bag')
-            paste(img, silhouette(sp, (14, 18, 28)), 10, 250 - 64)
-            for i, ht in enumerate((5.0, 5.35, 5.9)):
+            if k > .97 and not leve + 1.35 < tt < leve + 1.45:        # ses yeux s'ouvrent
+                for ex, ey in g.yeux:
+                    glow(img, 124 - g.width // 2 + ex, 106 + ey, 9, (150, 255, 210), .7); DR(img).rectangle([124 - g.width // 2 + ex - 1, 106 + ey, 124 - g.width // 2 + ex + 1, 106 + ey + 1], fill=rgba((220, 255, 236)))
+            for i, (fx_, fh) in enumerate(((92, 34), (118, 26), (146, 38), (170, 30))):
+                fern(img, fx_, 290, fh, 51 + i, 1, t, (44, 84, 74))
+            poussieres(img, t, 3, 30, (200, 226, 255))
+            epaule(img, tt, 'gauche', nuance=.62)
+            for i, ht in enumerate((b + leve + .1, b + leve + .45, b + leve + .95)):
                 once(('hoof', i), 'step', 'wood', t=ht); once(('hoofb', i), 'thud', t=ht)
-            once('wh', 'whisper', t=4.4)
-            cam = (1 + 0.35 * ease(tt / 2.2), 115, 190)
-            fxd['tension'] = 0.55
-        elif t < 7.5:                                                 # his face, silence
-            tt = t - 6.4
-            img = dither_grad(W, H, [(0, (10, 16, 24)), (1, (30, 52, 56))], 8)
-            glow(img, 160, 150, 60, (130, 200, 190), 0.14)
-            paste(img, portrait(brow='raise', mouth='open' if tt > 0.5 else 'neutral', bubble='!' if tt > 0.5 else None), 36, H - 112)
-            dark(img, 0.2)
-            cam = (1 + 0.1 * tt, 90, 230)
-            once('br', 'breath', t=6.4)
+            once('wh', 'whisper', t=b + .2); once('br', 'breath', t=b + .1)
+            cam = (1 + 0.16 * ease(tt / (c - b)), 124, 170)
             fxd['tension'] = 0.5
-        else:                                                         # LOW ANGLE: antlers against the skylight
-            tt = t - 7.5
-            once('rev', 'reveal', t=7.5)
-            img = dither_grad(W, H, [(0, (120, 170, 180)), (0.45, (60, 100, 112)), (1, (14, 22, 30))], 12)
-            d = DR(img)
-            for i in range(-5, 6):
-                d.line([90 + i * 10, 0, 90 + i * 46, H], fill=(20, 40, 46, 120), width=2)
-            glow(img, 90, 70, 90, (190, 240, 230), 0.22)
-            for i in range(8):
-                vine(img, i * 26, 0, 40 + (i * 29) % 60, 800 + i, 1, 90, t, (18, 36, 36), 3)
-            blink = 1.0 < tt < 1.12
-            g = big_shadow(t, 4, (10, 12, 20), None if blink else (190, 255, 220))
-            paste(img, g, 90 - g.width // 2 + math.sin(t * 1.2) * 1.5, 40 - 6 * ease(tt / 2))
+        elif t < d:                                                   # son visage ; elle est dans ses lunettes
+            tt = t - c
+            vu = new(56, 50, rgba((34, 66, 84), 90)); g = silhouette(girl(0, 'stand', blink=False), (6, 8, 16)); paste(vu, g.crop((0, 0, 44, 50)), 6, 2)
+            d = ImageDraw.Draw(vu); d.rectangle([25, 33, 26, 34], fill=rgba(STAR)); d.rectangle([30, 33, 31, 34], fill=rgba(STAR))
+            a = np.array(vu); a[:, :, 3] = (a[:, :, 3] * (.72 if tt > .35 else .72 * tt / .35)).astype(np.uint8)
+            img, cam = reaction(cell(t, 0, 1, nuit=.5), tt, 'inquiet', 'peur', t0=.14, yaw0=.45, light='froid', look=(.18, .04), reflect=Image.fromarray(a), dim=.85)
+            fxd['tension'] = 0.5
+        else:                                                         # contre-plongée : un visage noir, des bois, deux yeux
+            tt = t - d
+            once('rev', 'reveal', t=d)
+            blink = 0.0 if 1.1 < tt < 1.22 else .9
+            img = closeup(cell(t, 0, 1, nuit=.35), tt, 'calme', light={**face.LUMIERES['contre'], 'ambiance': .05, 'force': .05}, shot=(60, 90, 196), yaw=.0, pitch=.16, blink=blink, look=(0, -.04), derive=.6, sweat=0, **ELLE)
+            if blink:
+                for ex, ey in img.yeux:
+                    glow(img, ex, ey, 17, (150, 255, 210), .8); d = DR(img); d.ellipse([ex - 6, ey - 4, ex + 6, ey + 4], fill=(176, 255, 220, 255)); d.ellipse([ex - 3, ey - 2, ex + 3, ey + 2], fill=(240, 255, 248, 255))
             if tt < 0.3:
                 img = shake(img, t, 2)
-            cam = (1 + 0.1 * ease(tt / 2.5), 90, 130)
-            fxd['tension'] = 0.9
+            cam = (1.02 + 0.14 * ease(tt / 2.4), 90, 170)
+            fxd.update(tension=.8, choc=math.exp(-tt * 6) * .9)
         return img, cam, layer, fxd
 
 
-# ============================================================ S4 LOOK CLOSER: a shy girl, a convent, and we are the poison
+# ============================================================ S4 REGARDE MIEUX : une fille timide, un couvent, et le danger c'est nous
 class E4:
-    dur = 11.0
+    dur, apres = 12.4, 1.4
 
-    def two(self, t, pose, docx, warm=True, **kw):
-        img = cell(t, 1.0, 1.0, warm=warm)
-        g = girl(t, pose, **kw)
-        ground_shadow(img, 124, 250, 22, light_x=125)
-        paste(img, g, 102, 250 - 83)
-        ph = kw.get('walk')
+    def deux(self, t, pose, docx, rouge=0.0, fumee=0.0, **kw):
+        nuit, warm, dkw = kw.pop('nuit', 0.0), kw.pop('warm', True), kw.pop('doc', {})
+
+        def acteurs(im):
+            g = girl(t, pose, **kw)
+            ground_shadow(im, 125, 252, 22, light_x=125); paste(im, g, 103, 252 - 83)
+            spr, _ = doctor(prop='bag', **dkw)
+            ground_shadow(im, docx + 18, 252, 18); paste(im, spr, docx, 252 - 64)
+            if fumee > 0:                                             # l'odeur du tabac traverse le joint rouillé
+                d = DR(im)
+                for i in range(26):
+                    u = (i / 26) * fumee
+                    x = lerp(docx + 18, 118, u) + 3 * math.sin(i + t * 2); y = 204 - 14 * math.sin(u * 5 + t * 1.5)
+                    q = 2 + 4.5 * u
+                    d.ellipse([x - q, y - q, x + q, y + q], fill=(226, 226, 214, 105))
+        img = cell(t, 1.0, 1.0, warm=warm, nuit=nuit, actors=[acteurs])
+        if rouge > 0:
+            p = .5 + .5 * math.sin(t * 9)
+            eclairer(img, [(125, 40, 260, (255, 60, 50), .9 * p * rouge), (30, 40, 200, (255, 60, 50), .7 * p * rouge)], (lerp(1, .62, rouge), lerp(1, .40, rouge), lerp(1, .46, rouge)))
         return img
 
     def frame(self, t):
         layer = new(W, H)
         fxd = {'vignette': 0.35, 'tension': 0.0}
         cam = None
-        if t < 2.6:                                                   # dawn light: she is only a girl
+        a, b, c, d, e, f = minutage(("elle est timide", -.15, 1.8), ("elle a grandi", -.1, 3.8), ("ici, le danger", -.1, 5.8), ("un médecin", -.1, 7.6), ("déclencher", -.15, 9.7), ("asthme", .85, 12.1), mini=1.25)
+        if t < a:                                                     # le jour se lève : ce n'est qu'une fille
             once('dawn', 'chime', t=0.1)
-            img = self.two(t, 'rosary', 10, look=-1)
-            spr, _ = doctor(prop='bag', mouth='open' if t < 0.9 else 'smile', blink=auto_blink(t, 2.2))
-            ground_shadow(img, 28, 250, 18); paste(img, spr, 10, 250 - 64)
-            fireflies(img, t, 2, (76, 120, 176, 240), 12, (255, 240, 180))
-            dark(img, 0.6 * (1 - ease(t / 0.8)))
-            cam = (1 + 0.25 * ease(t / 2.6), 120, 205)
-        elif t < 4.8:                                                 # close-up, eyes down then up
-            tt = t - 2.6
-            img = dither_grad(W, H, [(0, (90, 120, 90)), (0.6, (170, 176, 120)), (1, (210, 196, 140))], 10)
-            for i in range(9):
-                vine(img, i * 24, 0, 60 + (i * 31) % 70, 900 + i, 1, 90, t, mix(LEAF, LEAF_D, (i % 3) / 2), 3, i % 2 == 0)
-            glow(img, 90, 180, 70, (255, 236, 180), 0.18)
-            ey = 'down' if tt < 0.9 else ('closed' if tt < 1.02 else 'up')
-            paste(img, girl_portrait(ey), 28, H - 170)
-            fireflies(img, t, 4, (6, 60, 174, 300), 10, (255, 246, 190))
-            caption(layer, "LIVRES, PRIÈRES, SILENCE", 2.9, t, y=22, accent=LEAF_L)
-            cam = (1 + 0.08 * tt / 2.2, 90, 240)
-        elif t < 6.8:                                                 # memory: the convent, a child in the flowers
-            tt = t - 4.8
+            img = self.deux(t, 'rosary', 10, nuit=1 - ease(t / .8), look=-1, doc=dict(mouth='open' if t < .8 else 'smile', blink=auto_blink(t, 2.2)))
+            cam = (1 + 0.32 * ease(t / (a + .1)), 122, 210)
+            fxd['grade'] = 'chaud'
+        elif t < b:                                                   # le même visage, en pleine lumière
+            tt = t - a
+            baisse = tt < .75
+            img = closeup(cell(t, 1, 1, warm=True), tt, 'inquiet', 'content', round(clamp((tt - 1.1) / .4) * 4) / 4, light='chaud', shot=(60, 90, 196), yaw=.16, look=(.02, -.42) if baisse else (-.05, .0),
+                          blink=.55 if baisse else (0.0 if tt < .84 else True), **ELLE)
+            poussieres(img, t, 4, 40, (255, 240, 190))
+            fxd['grade'] = 'chaud'
+            cam = (1.02 + 0.08 * tt / (b - a), 90, 180)
+        elif t < c:                                                   # souvenir : le couvent, une enfant dans les fleurs
+            tt = t - b
             img = convent_bg(False).copy()
             d = DR(img)
+            grass(d, 0, W, 246, 77, t, (120, 146, 72), 9)
             r = rng(30)
-            for i in range(60):
-                fxp, fy = r.randrange(W), r.randrange(246, 316)
-                d.line([fxp, fy, fxp, fy - 3], fill=rgba(LEAF)); d.rectangle([fxp - 1, fy - 5, fxp + 1, fy - 4], fill=rgba(r.choice([(250, 240, 230), (240, 150, 130), (250, 210, 90)])))
-            g = girl(t, 'stand', walk=(t * 2) % 1)
-            g = g.resize((31, 60), Image.NEAREST)
-            x = lerp(100, 40, tt / 2.4)
-            hop = abs(math.sin(t * 6)) * 5
-            ground_shadow(img, x + 15, 276, 14)
-            paste(img, g.transpose(FLIP), x, 276 - 58 - hop)
+            for i in range(54):
+                fxp, fy = r.randrange(W), r.randrange(250, 318)
+                s_ = 1 + (fy > 296)
+                d.line([fxp, fy, fxp + math.sin(t * 1.5 + i), fy - 4 * s_], fill=rgba(LEAF)); poser(img, _fleur(r.choice([(252, 244, 230), (246, 160, 140), (252, 214, 110), (206, 170, 236)])), fxp, fy - 5 * s_)
+            g = girl(t, 'stand', walk=(t * 2) % 1).resize((31, 60), Image.NEAREST)
+            x = max(14, lerp(104, 44, tt / 2.2))
+            hop = abs(math.sin(t * 6)) * 6
+            ground_shadow(img, x + 15, 278, max(6, 14 - hop)); paste(img, g.transpose(FLIP), x, 278 - 58 - hop)
             once(('h', int(t * 6 / math.pi)), 'hop')
-            nun = new(18, 44); nd = ImageDraw.Draw(nun)
-            nd.polygon([(9, 0), (15, 8), (17, 43), (1, 43), (3, 8)], fill=rgba((40, 36, 48))); nd.ellipse([6, 5, 13, 13], fill=rgba((236, 226, 210))); nd.ellipse([7, 6, 12, 12], fill=rgba(FACE))
-            paste(img, outline(nun), 134, 228)
-            a = np.array(img).astype(np.float32); g_ = a[:, :, :3].mean(2, keepdims=True)
-            a[:, :, :3] = a[:, :, :3] * 0.55 + g_ * np.array([1.05, 0.9, 0.7]) * 0.45
-            img = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
-            snow_layers(img, -t * 0.3, 14, dens=0.25)
-            once('bell', 'chime', t=4.9)
-            caption(layer, "COUVENT - IRLANDE", 5.0, t, y=286, accent=AMBER)
-            fxd['vignette'] = 0.7
-        elif t < 9.0:                                                 # a wisp of smoke crosses the seal
-            tt = t - 6.8
-            img = self.two(t, 'cough' if tt > 0.8 else 'rosary', 10, warm=False, look=-1, blink=True if tt > 0.8 else None)
-            d = DR(img)
-            for i in range(20):                                       # the smell drifts through the rusted frame
-                u = (i / 20) * ease(tt / 1.1)
-                x = lerp(20, 116, u); y = 205 - 12 * math.sin(u * 5 + t * 1.5)
-                q = 2 + 3 * u
-                d.ellipse([x - q, y - q, x + q, y + q], fill=(196, 196, 188, 90))
-            if tt > 0.8:
-                pulse = 0.5 + 0.5 * math.sin(t * 9)
-                d.rectangle([0, 0, W, H], fill=(200, 30, 40, int(50 * pulse)))
-                img = shake(img, t, 1)
-                for i in range(4):
-                    once(('al', i), 'beep', 1, t=7.6 + i * 0.35); once(('co', i), 'whisper', t=7.65 + i * 0.35)
-            once('alert', 'hit', t=7.6)
-            spr, _ = doctor(prop='bag', mouth='open')
-            paste(img, spr, 6, 250 - 64)
-            img = crop2(img, 70, 130, 90, 160) if tt > 0.8 else img
-            caption(layer, "ALERTE : AIR CONTAMINÉ", 7.6, t, y=22, accent=P['red'], glitch=True)
-            fxd['tension'] = 0.6 if tt > 0.8 else 0.2
-        else:                                                         # he backs away: he was the danger
-            tt = t - 9.0
-            img = self.two(t, 'rosary', 0, warm=False, look=-1)
-            x = lerp(6, -8, ease(tt / 1.6))
-            spr, _ = doctor(phase=(-x / 26) % 1 if tt < 1.4 else None, front='down', prop='bag', mouth='neutral')
-            ground_shadow(img, x + 18, 250, 18); paste(img, spr, x, 250 - 64)
-            fireflies(img, t, 2, (76, 120, 176, 240), 8, (200, 240, 220))
-            caption(layer, "CLASSE : EUCLIDE", 9.3, t, y=22, accent=AMBER)
-            once('cls', 'hit', t=9.3)
+            nun = new(24, 56); nd = ImageDraw.Draw(nun)               # une soeur, mains jointes
+            nd.polygon([(7, 22), (17, 22), (21, 54), (3, 54)], fill=rgba((46, 42, 58))); nd.polygon([(7, 22), (10, 22), (8, 54), (3, 54)], fill=rgba((70, 64, 84)))
+            nd.polygon([(12, 0), (19, 6), (20, 27), (4, 27), (5, 6)], fill=rgba((36, 32, 46))); nd.line([5, 7, 4, 26], fill=rgba((92, 84, 108)))
+            nd.ellipse([6, 4, 18, 18], fill=rgba((244, 238, 224))); nd.polygon([(7, 15), (17, 15), (18, 24), (6, 24)], fill=rgba((244, 238, 224))); nd.ellipse([8, 6, 16, 15], fill=rgba(FACE))
+            nd.point([(10, 10), (13, 10)], fill=rgba((60, 40, 44))); nd.point([(9, 12), (14, 12)], fill=rgba((238, 164, 144))); nd.line([11, 13, 12, 13], fill=rgba((178, 96, 88)))
+            nd.line([6, 30, 11, 36], fill=rgba((30, 27, 38)), width=3); nd.line([18, 30, 13, 36], fill=rgba((58, 52, 72)), width=3); nd.rectangle([10, 34, 13, 37], fill=rgba(FACE)); nd.line([12, 38, 12, 44], fill=rgba(AMBER))
+            ground_shadow(img, 146, 285, 18); paste(img, outline(nun), 133, 230)
+            fx.poussieres(img, -t, 14, 30, (255, 250, 226))
+            faisceau(img, 38, 104, .75, 260, .22, (255, 232, 170), .22, 14)
+            once('bell', 'chime', t=b + .1)
+            caption(layer, "COUVENT - IRLANDE", b + .1, t, y=286, accent=AMBER)
+            fxd.update(vignette=.65, grade='reve')
+            cam = (1 + .10 * tt / (c - b), 84, 200)
+        elif t < d:                                                   # « le danger, c'est nous » : il comprend
+            tt = t - c
+            img, cam = reaction(cell(t, 1, 1, warm=False), tt, 'calme', 'inquiet', t0=.30, yaw0=.62, yaw=.30, look=(-.04, -.36), light='neon', zoom=.14)
+            once('cls0', 'hit', t=c + .55)
+            fxd['tension'] = .25
+        elif t < e:                                                   # l'odeur passe le joint
+            tt = t - d
+            al = e - d - .40                                          # l'alarme part juste avant la crise
+            img = self.deux(t, 'cough' if tt > al else 'rosary', 8, rouge=clamp((tt - al) / .12), fumee=ease(tt / al), warm=False, look=-1, blink=True if tt > al else None, doc=dict(mouth='open' if tt > al else 'neutral'))
+            once('alert', 'hit', t=d + al)
+            cam = (1 + .14 * ease(tt / (e - d)), 104, 208)
+        elif t < f:                                                   # la crise, en gros plan, main devant la bouche
+            tt = t - e
+            p = .5 + .5 * math.sin(t * 9)
+            c = abs(math.sin(tt * 5.2)) ** 3
+            img = closeup(self.deux(t, 'cough', 8, rouge=1, warm=False), tt, 'effort', light='rouge', shot=(60, 90, 196), y=round(4 * c), yaw=-.30, pitch=-.03 * round(c * 2), look=(-.05, -.30), geste='bouche', gk=clamp(tt / .3), blink=.30 + .25 * (1 - c), dim=.72 + .38 * p, sweat=.55, **ELLE)
+            img = shake(img, t, 1 if c > .5 else 0)
+            for i in range(int((f - e) / .36)):
+                once(('al', i), 'beep', 1, t=e + .05 + i * 0.33); once(('co', i), 'whisper', t=e + .1 + i * 0.36)
+            caption(layer, "ALERTE : AIR CONTAMINÉ", e + .1, t, y=286, accent=P['red'], glitch=True)
+            fxd.update(tension=.55, grade='alerte')
+        else:                                                         # il recule : c'était lui, le danger
+            tt = t - f
+            x = lerp(8, -10, ease(tt / 1.4))
+            img = self.deux(t, 'rosary', x, warm=False, look=-1, doc=dict(phase=(-x / 26) % 1 if tt < 1.3 else None, front='down', mouth='neutral'))
+            caption(layer, "CLASSE : EUCLIDE", f + .15, t, y=22, accent=AMBER)
+            once('cls', 'hit', t=f + .15)
             cam = (1 + 0.12 * ease(tt / 3), 80, 200)
             fxd['tension'] = 0.15
         return img, cam, layer, fxd
 
 
-# ============================================================ S5 THE SECRET FILE: threat level 4, the Goddess, the ritual, the order
+# ============================================================ S5 LE DOSSIER : l'ordre, la Déesse, le rituel
 class E5:
-    dur = 10.6
+    dur, apres = 11.8, 1.3
 
-    def desk(self, t, stamp=False, open_=1.0):
-        img = new(W, H, rgba((44, 32, 34)))
+    def bureau_flou(self):
+        im = _bureau().copy(); eclairer(im, [(120, 90, 150, (255, 214, 150), 1.1)], (.16, .15, .24)); return im
+
+    def anneau(self, t, w=72, h=66):
+        """Le cercle du rituel, tel qu'il se reflète dans ses verres."""
+        vu = new(w, h, (8, 14, 34, 120)); d = ImageDraw.Draw(vu); cx, cy = w / 2, h * .60
+        for i in range(9):                                            # les pierres levées, en fond
+            x = cx + math.cos(i / 9 * math.tau + .2) * w * .40
+            y = cy + math.sin(i / 9 * math.tau + .2) * h * .17
+            d.polygon([(x - 2, y), (x - 1, y - h * .20), (x + 2, y)], fill=(96, 116, 140, 230))
+        for q in (.34, .27, .15):
+            d.ellipse([cx - w * q, cy - w * q * .42, cx + w * q, cy + w * q * .42], outline=STAR + (240,))
+        for i in range(10):
+            a = i / 10 * math.tau + t * 1.4
+            x, y = cx + math.cos(a) * w * .31, cy + math.sin(a) * w * .13
+            d.rectangle([x, y - 3, x + 1, y], fill=(236, 252, 255, 255))
+        return vu
+
+    def rituel(self, t, k):
+        img = ciel((6, 8, 26), (28, 34, 80), (84, 90, 140), 9, .6).copy()
+        stars(img, t, 0.35 + 0.65 * k, ymax=180)
+        city(img, t, k, base=190, small=0.62)
+        img.paste(sol('terre', 130, (54, 76, 66), 8, recul=.9), (0, 190))
         d = DR(img)
-        for y in range(0, H, 22):
-            d.rectangle([0, y, W, y + 20], fill=rgba((62 + (y // 22) % 2 * 5, 42, 38)))
-            d.line([0, y + 9, W, y + 11], fill=rgba((54, 37, 35)))
-        d.polygon([(18, 74), (164, 68), (168, 270), (22, 276)], fill=(10, 6, 10, 120))
-        d.polygon([(14, 68), (162, 62), (166, 264), (18, 270)], fill=rgba((150, 118, 76)))
-        d.polygon([(20, 74), (156, 69), (160, 258), (24, 263)], fill=rgba((234, 226, 204)))
-        img.alpha_composite(text_img("KTE-9927", (40, 36, 48), scale=2), (32, 80))
-        img.alpha_composite(text_img("DOSSIER SECRET", (150, 40, 46)), (32, 108))
-        d.rectangle([32, 124, 84, 184], fill=rgba((60, 76, 84)))                       # photo: antlered shape
-        ph = silhouette(girl(0, 'stand', blink=False), (16, 18, 28)).crop((0, 0, 44, 56))
-        img.alpha_composite(ph, (36, 128))
-        d.rectangle([32, 124, 84, 184], outline=rgba((250, 246, 236)), width=2)
-        for i in range(6):
-            w = 52 - (i * 13) % 20
-            d.rectangle([92, 128 + i * 9, 92 + w, 131 + i * 9], fill=rgba((30, 26, 34) if i in (1, 4) else (170, 160, 146)))
-        img.alpha_composite(text_img("MENACE : NIVEAU 4", (40, 36, 48)), (34, 194))
-        for i in range(5):
-            d.rectangle([34 + i * 14, 210, 44 + i * 14, 218], fill=rgba(P['red'] if i < 4 else (206, 196, 176)))
-        if stamp:
-            st = text_img("ÉLIMINER", (190, 30, 40), scale=2)
-            box = new(st.width + 12, st.height + 6); bd = ImageDraw.Draw(box)
-            bd.rectangle([0, 0, box.width - 1, box.height - 1], outline=rgba((190, 30, 40)), width=2)
-            box.alpha_composite(st, (6, 1))
-            box = box.rotate(8, expand=True, resample=Image.NEAREST)
-            paste(img, box, 30, 216)
-        lx = 90 + math.sin(t * 1.1) * 14
-        for rr, a in ((150, 40), (118, 50)):
-            lay = Image.new("L", (W, H), 255); ImageDraw.Draw(lay).ellipse([lx - rr * 0.75, 160 - rr, lx + rr * 0.75, 160 + rr], fill=0)
-            sh = new(W, H, (8, 6, 14, 255)); sh.putalpha(lay.point(lambda v, a=a: a * v // 100))
-            img.alpha_composite(sh)
+        grass(d, 0, W, 196, 5, t, (44, 78, 66), 6)
+        for j, q in enumerate((64, 52, 30)):
+            for w, a in ((3, 70), (1, 235)):
+                d.ellipse([90 - q, 258 - q * 0.42, 90 + q, 258 + q * 0.42], outline=STAR + (a,), width=w)
+            for i in range(14 - j * 4):
+                a = i / (14 - j * 4) * math.tau + t * (0.9, -.7, 1.4)[j]
+                x, y = 90 + math.cos(a) * (q - 6), 258 + math.sin(a) * (q - 6) * 0.42
+                d.rectangle([x - 1, y - 2, x + 1, y + 1], fill=rgba(STAR)); d.point((x, y - 3), fill=rgba((255, 255, 255)))
+        glow(img, 90, 256, 78, STAR, 0.35 + 0.10 * math.sin(t * 5))
+        faisceau(img, 90, 262, -math.pi / 2, 240, .05, STAR, .25 + .35 * k, 20)
+        st = sorted([(math.sin(i / 9 * math.tau + 0.2), math.cos(i / 9 * math.tau + 0.2), i) for i in range(9)])
+        fait = False
+        for s_, c_, i in st + [(2, 0, -1)]:
+            if s_ > 0 and not fait:
+                g = en_pied('elle', 10.5, 96, True, (16, 20, 38), STAR, False); paste(img, g, 90 - g.width // 2, 262 - 96); fait = True
+            if i >= 0:
+                x, y = 90 + c_ * 76, 262 + s_ * 35
+                hh = 36 + (i * 7) % 12 + 8 * s_
+                d.ellipse([x - 11, y - 2, x + 11, y + 3], fill=(6, 10, 20, 130))
+                d.polygon([(x - 8, y), (x - 6, y - hh), (x + 2, y - hh - 4), (x + 8, y)], fill=rgba((72, 82, 98)))
+                d.polygon([(x + 2, y - hh - 4), (x + 8, y), (x + 2, y)], fill=rgba((44, 52, 70)))
+                face_l = -1 if c_ > 0 else 1                           # le bord tourné vers l'anneau s'allume
+                d.line([(x + face_l * 7, y - 2), (x + face_l * 5, y - hh + 3)], fill=rgba(mix((120, 140, 160), STAR, .5 + .5 * k)))
+                for ry in (.35, .55, .75):
+                    d.line([x - 2, y - hh * ry, x + 1, y - hh * ry - 3], fill=rgba(mix((96, 110, 124), STAR, k)))
         return img
 
     def frame(self, t):
         layer = new(W, H)
-        fxd = {'vignette': 0.55, 'tension': 0.2}
+        fxd = {'vignette': 0.5, 'tension': 0.15}
         cam = None
-        if t < 2.2:
-            once('file', 'paper', t=0.1); once('file2', 'paper', t=0.45)
-            img = self.desk(t)
-            cam = (1 + 0.35 * ease(t / 2.2), 84, 170)
-        elif t < 3.2:                                                 # stamp
-            once('stamp', 'slam', t=2.35)
-            img = self.desk(t, stamp=t > 2.35)
-            if 2.35 < t < 2.7:
+        a, b, c, d, e, f = minutage(("secret", .15, 1.8), ("car sa mère", -.1, 4.1), ("elle connaît", -.15, 6.5), ("capable", -.1, 8.7), ("effacer", -.2, 9.7), ("civilisation", .85, 11.7), mini=1.0)
+        tampon = min(max(quand("éliminer", .12, 3.2), a + .6), b - .5)
+        if t < a:                                                     # il ouvre le dossier
+            once('file', 'paper', t=0.1); once('file2', 'paper', t=0.5)
+            img = closeup(self.bureau_flou(), t, 'curieux', 'inquiet', round(clamp((t - .9) / .4) * 4) / 4, light='chaud', shot='poitrine', geste='fiche', look=(.02 + .10 * math.sin(t * 5), -.46), pitch=-.05)
+            cam = (1 + 0.14 * ease(t / a), 88, 170)
+            fxd['grade'] = 'chaud'
+        elif t < b:                                                   # « ordonne de l'éliminer » : le tampon tombe
+            tt, s = t - a, tampon - a
+            k = clamp((tt - s + .10) / .10)
+            once('stamp', 'slam', t=tampon); once('stampb', 'hit', t=tampon + .01)
+            img = dossier(t, k)
+            if s < tt < s + .33:
                 img = shake(img, t, 3)
-            cam = (1.35, 84, 220)
-            fxd['tension'] = 0.7
-        elif t < 6.0:                                                 # LOW ANGLE: the Goddess in front of the moon
-            tt = t - 3.2
-            once('god', 'reveal', t=3.2)
-            img = cliff_bg().copy()
-            stars(img, t, 1, 8, 60, 30)
-            g = goddess()
-            paste(img, g, 15, 46 - 6 * ease(tt / 3))
-            d = DR(img)
-            gy = 46 - int(6 * ease(tt / 3)) + 76
-            if not 1.7 < tt < 1.82:
-                for ex in (82, 95):
-                    glow(img, ex + 1, gy, 9, STAR, 0.35); d.rectangle([ex, gy - 1, ex + 2, gy], fill=rgba(STAR))
+            cam = (1 + .28 * ease(tt / s) if tt < s else 1.34, 86, lerp(150, 200, ease(tt / s)))
+            fxd.update(tension=.1 if tt < s else .6, choc=math.exp(-(tt - s) * 7) if tt > s else 0)
+        elif t < c:                                                   # la Déesse : un visage de nuit, des étoiles dans les yeux
+            tt = t - b
+            once('god', 'reveal', t=b)
+            fo = cliff_bg().copy(); stars(fo, t, 1, 8, 90, 40)
+            img = closeup(None, tt, 'calme', light=dict(lumiere=(.1, .7, .55), ambiance=.20, force=.42, teinte=((.50, .56, .95), (.86, .94, 1.15)),
+                          contre=(((-.75, .5, -.42), (250, 240, 216), 1.0), ((.80, .5, -.42), (250, 240, 216), 1.0))), shot=(58, 90, 214), yaw=0, pitch=.20, blink=0.0 if 1.45 < tt < 1.56 else .95, look=(0, -.05), derive=.5,
+                          sweat=0, fond=fx.flouter(fo, 2.2), **DEESSE)
+            yeux = img.yeux; px = np.array(img); r = rng(7)                               # des étoiles dans sa chevelure et son manteau
+            for i in range(120):
+                x, y = r.randrange(W), r.randrange(120, H)
+                q = px[y, x]
+                if q[3] == 255 and q[:3].sum() < 230 and not (52 < x < 128 and 150 < y < 290):
+                    px[y, x, :3] = np.clip(q[:3] + np.array((150, 170, 210)) * (.5 + .5 * math.sin(t * 2.2 + i)), 0, 255)
+            img = Image.fromarray(px)
+            if not 1.45 < tt < 1.56:
+                for ex, ey in yeux:
+                    glow(img, ex, ey, 22, STAR, .55)
+            fireflies(img, t, 77, (4, 60, 176, 312), 14, STAR)
+            caption(layer, "SA MÈRE : LA DÉESSE", b + .3, t, y=286, accent=STAR)
+            cam = (1.02 + 0.14 * ease(tt / (c - b)), 90, 190)
+            fxd.update(tension=.45, choc=math.exp(-tt * 6) * .8, grade='froid')
+        elif t < d:                                                   # le rituel : les pierres, l'anneau ; au loin, la ville vit encore
+            tt = t - c
+            img = self.rituel(t, 0.0)
+            once('rit', 'whisper', t=c + .2)
+            for i in range(4):
+                once(('goutte', i), 'boop', t=c + .3 + i * .5)
+            fxd.update(tension=.3, grade='froid')
+            cam = (1 + 0.12 * ease(tt / (d - c)), 90, 240)
+        elif t < e:                                                   # l'anneau tourne dans ses lunettes : il comprend
+            tt = t - d
+            img = closeup(self.bureau_flou(), tt, 'inquiet', 'surpris', round(clamp((tt - .3) / .3) * 4) / 4, light={**face.LUMIERES['chaud'], 'ambiance': .24, 'force': .5}, shot='yeux', yaw=.16, look=(0, -.02), reflect=self.anneau(t), eclat=-.62,
+                          blink=False, derive=0)
+            cam = (1.04 + .12 * ease(tt / (e - d)), 90, 168)
+            fxd.update(tension=.4, grade='froid')
+        elif t < f:                                                   # « effacer » : la ville s'éteint et tombe
+            tt = t - e
+            k = ease((tt - .15) / 1.6)
+            img = self.rituel(t, k)
+            once('ond', 'reveal', t=e + .15)
             for i in range(6):
-                fern(img, i * 36, 300, 34, 60 + i, 1, t, (12, 18, 26))
-            fireflies(img, t, 77, (4, 60, 176, 290), 16, STAR)
-            caption(layer, "SA MÈRE : LA DÉESSE", 3.6, t, y=286, accent=STAR)
-            cam = (1 + 0.12 * ease(tt / 2.8), 90, 130)
-            fxd['tension'] = 0.6
-        elif t < 8.8:                                                 # the ritual: stones, a spinning ring, the city goes out
-            tt = t - 6.0
-            k = ease((tt - 0.7) / 1.9)
-            img = night_sky((8, 10, 28), (34, 40, 84), (80, 90, 130)).copy()
-            stars(img, t, 0.3 + 0.7 * k)
-            city(img, t, k, base=190, small=0.62)
-            d = DR(img)
-            d.rectangle([0, 190, W, H], fill=rgba((26, 38, 42)))
-            rg = rng(53)
-            for i in range(90):
-                x, y = rg.randrange(W), rg.randrange(196, 318)
-                d.line([x, y, x + math.sin(t + i), y - 4], fill=rgba((44, 66, 56)))
-            for j, q in enumerate((62, 50)):                          # ring on the ground
-                d.ellipse([90 - q, 258 - q * 0.42, 90 + q, 258 + q * 0.42], outline=rgba(STAR, 200), width=1)
-                for i in range(12):
-                    a = i / 12 * math.tau + t * (0.8 if j else -0.6)
-                    x, y = 90 + math.cos(a) * q, 258 + math.sin(a) * q * 0.42
-                    d.rectangle([x - 1, y - 2, x + 1, y + 1], fill=rgba(STAR))
-            glow(img, 90, 256, 60, STAR, 0.14 + 0.05 * math.sin(t * 5))
-            st = sorted([(math.sin(i / 9 * math.tau + 0.2), math.cos(i / 9 * math.tau + 0.2), i) for i in range(9)])
-            done = False
-            for s_, c_, i in st + [(2, 0, -1)]:
-                if s_ > 0 and not done:
-                    g = girl(t, 'stand', blink=True); paste(img, silhouette(g, (14, 16, 26)), 68, 258 - 80); done = True
-                if i >= 0:
-                    x, y = 90 + c_ * 74, 260 + s_ * 34
-                    hh = 34 + (i * 7) % 12
-                    d.polygon([(x - 7, y), (x - 5, y - hh), (x + 3, y - hh - 4), (x + 7, y)], fill=rgba((74, 82, 90)))
-                    d.line([x - 4, y - 2, x - 3, y - hh + 3], fill=rgba((112, 122, 126)))
-                    d.line([x + 1, y - hh * 0.7, x + 1, y - hh * 0.4], fill=rgba(STAR))
-            once('rit', 'whisper', t=6.2)
-            for i in range(5):
-                once(('blk', i), 'switch', t=6.9 + i * 0.32)
-            fxd['tension'] = 0.5 + 0.3 * k
-            cam = (1 + 0.1 * tt / 2.8, 90, 220)
-        else:                                                         # his face over the file
-            tt = t - 8.8
-            img = dither_grad(W, H, [(0, (30, 18, 26)), (1, (84, 48, 40))], 8)
-            glow(img, 90, 320, 110, AMBER, 0.12)
-            paste(img, portrait(brow='frown' if tt > 0.7 else 'raise', blink=auto_blink(tt, 2.2, 0.9),
-                                glint=(tt - 1.0) / 0.5 if 1.0 < tt < 1.5 else -1.0), 36, H - 112)
-            cam = (1 + 0.25 * ease(tt / 3.5), 92, 225)
-            fxd['tension'] = 0.45
+                once(('blk', i), 'switch' if i % 2 else 'thud', t=e + .3 + i * 0.24)
+            if .15 < tt < .5:
+                img = shake(img, t, 2)
+            fxd.update(tension=.4 + .35 * k, grade='froid', choc=.7 * math.exp(-(tt - .15) * 5) if tt > .15 else 0)
+            cam = (1.22 + 0.12 * ease(tt / (f - e)), 90, 196)
+        else:                                                         # lui, au-dessus du dossier : il a décidé
+            tt = t - f
+            img = closeup(self.bureau_flou(), tt, 'pensif', 'determine', round(clamp((tt - .7) / .3) * 4) / 4, light='chaud', yaw=.45, geste='menton', gk=clamp((tt - .02) / .4),
+                          glint=(tt - .55) / .45 if .55 < tt < 1.0 else None, look=(.05, -.10))
+            cam = (1 + 0.20 * ease(tt / 2.6), 90, 165)
+            fxd.update(tension=.3, grade='chaud')
         return img, cam, layer, fxd
 
 
-# ============================================================ S6 THE FATHER: rain, a basket at the door, the letter, the flash
-def letter(t, k=1.0):
-    img = new(W, H, rgba((36, 40, 44)))
-    d = DR(img)
-    for i in range(60):
-        d.rectangle([(i * 47) % W, (i * 71) % H, (i * 47) % W + 5, (i * 71) % H + 2], fill=rgba(MOSS if i % 3 else (54, 60, 54)))
-    p = [(20, 96), (160, 88), (164, 236), (24, 244)]
-    d.polygon([(x + 4, y + 5) for x, y in p], fill=(6, 6, 10, 140)); d.polygon(p, fill=rgba((244, 236, 212)))
-    for i in range(6):                                                # unreadable handwriting
-        y = 112 + i * 12
-        x = 32
-        r = rng(i + 3)
-        while x < 146 - (i * 17) % 30 and (i * 0.09 + x / 1500) < k:
-            w = r.randint(5, 14)
-            for q in range(w):
-                d.point((x + q, y + math.sin(q * 1.6 + i) * 1.6), fill=rgba((60, 60, 96)))
-            x += w + 4
-    return img
-
-
+# ============================================================ S6 LE PÈRE : la pluie, un panier, son visage, la falaise
 class E6:
-    dur = 10.4
+    dur, apres = 10.4, 1.5
 
     def frame(self, t):
         layer = new(W, H)
-        fxd = {'vignette': 0.6, 'tension': 0.1}
+        fxd = {'vignette': 0.55, 'tension': 0.1, 'grade': 'froid'}
         cam = None
-        if t < 2.6:                                                   # a man carries a bundle through the rain
+        a, b, c = minutage(("il a caché", -.1, 2.4), ("cet agent", -.1, 4.7), ("et c'est lui", -.1, 6.8), mini=1.7)
+        if t < a:                                                     # il marche sous la pluie, un ballot dans les bras
             img = convent_bg(True).copy()
-            x = lerp(-30, 44, t / 2.6)
-            for wx in (106, 124, 142):
-                glow(img, wx + 5, 172, 14, AMBER, 0.12)
-            y = 276 - x * 0.12
+            x = lerp(-30, 46, t / a)
+            y = 280 - x * 0.12
             ground_shadow(img, x + 17, y, 20)
             paste(img, man(bundle=True), x, y - 69 - (1 if int(t * 5) % 2 else 0))
+            eclairer(img, [(wx + 5, 174, 44, AMBER, .75) for wx in (104, 122, 140, 156)] + [(140, 232, 60, AMBER, .5, .4), (84, 113, 26, AMBER, .6)], (.62, .66, .80))
             once(('st', int(t * 2.6)), 'step', 'stone')
             rain(img, t)
-            for i in range(12):
-                xx, yy = (i * 37 + int(t * 9) * 31) % W, 250 + (i * 23) % 66
-                DR(img).line([xx, yy, xx + 3, yy], fill=(170, 190, 220, 130))
-            cam = (1 + 0.15 * ease(t / 2.6), 60, 240)
-        elif t < 5.2:                                                 # cut-in: the basket, three knocks, the door opens
-            tt = t - 2.6
+            cam = (1 + 0.16 * ease(t / a), 64, 232)
+        elif t < b:                                                   # le panier, trois coups, la porte s'ouvre ; il n'est plus là
+            tt = t - a
             img = convent_bg(True).copy()
             d = DR(img)
-            k = ease((tt - 1.4) / 0.5)
+            k = ease((tt - 1.15) / 0.45)
             if k > 0:
-                d.rectangle([78, 188, 78 + 12 * k, 213], fill=rgba((255, 226, 160)))
-                d.polygon([(76, 214), (92, 214), (100 + 8 * k, 236), (60 - 8 * k, 236)], fill=(255, 220, 150, int(110 * k)))
-                glow(img, 84, 200, 24, AMBER, 0.3 * k)
-            d.rectangle([80, 212, 91, 217], fill=rgba((130, 90, 56))); d.ellipse([81, 208, 90, 214], fill=rgba((230, 218, 192)))
-            d.ellipse([86, 207, 91, 212], fill=rgba(FACE)); d.line([87, 207, 86, 204], fill=rgba(BONE)); d.line([90, 207, 91, 204], fill=rgba(BONE))
-            if tt < 1.2:
-                m = man(col=(12, 12, 20)); m = m.resize((23, 47), Image.NEAREST)
-                paste(img, m, lerp(98, 128, ease((tt - 0.9) / 0.6)), 172)
-            rain(img, t, 60)
+                d.rectangle([78, 186, 78 + 12 * k, 213], fill=rgba((255, 230, 170)))
+                d.polygon([(76, 214), (92, 214), (100 + 8 * k, 238), (60 - 8 * k, 238)], fill=(255, 220, 150, int(120 * k)))
+            if tt < 1.05:
+                m = man().resize((23, 47), Image.NEAREST); paste(img, m, lerp(97, 132, ease((tt - 0.7) / 0.5)), 172)
+            eclairer(img, [(wx + 5, 174, 44, AMBER, .75) for wx in (104, 122, 140)] + [(84, 204, 64, AMBER, .55 * k), (80, 230, 50, AMBER, .5 * k, .4)], (.60, .64, .80))
             img = crop2(img, 54, 146, 60, 107)
+            ground_shadow(img, 92, 216, 60, strength=120)
+            paste(img, panier(k), 58, 158 + round(math.sin(t * 2.4) * .6))
+            rain(img, t, 60)
             for i in range(3):
-                once(('kn', i), 'thud', t=3.0 + i * 0.25)
-            once('dop', 'creak', t=4.0); once('cry', 'chime', t=4.5)
-            fxd['vignette'] = 0.5
-        elif t < 7.0:                                                 # silence: the signature
-            tt = t - 5.2
-            img = letter(t)
-            s = "TON PÈRE"
-            n = min(len(s), int(max(0, tt - 0.3) * 9))
-            if n:
-                paste(img, text_img(s[:n], (50, 46, 90), scale=2), 58, 196)
-                once(('wr', n), 'paper')
-            cam = (1 + 0.3 * ease(tt / 1.8), 100, 200)
-            fxd['tension'] = 0.35
-        else:                                                         # Cornwall: two silhouettes, a white flash, petals
-            tt = t - 7.0
-            fl = 1.0
+                once(('kn', i), 'thud', t=a + .3 + i * 0.2)
+            once('dop', 'creak', t=a + 1.15); once('cry', 'chime', t=a + 1.5)
+        elif t < c:                                                   # son visage, sous le chapeau
+            tt = t - b
+            f = convent_bg(True).copy(); rain(f, t)
+            lev = round(ease((tt - .5) / .6) * 4) / 4
+            img = closeup(f, tt, 'pensif', 'inquiet', lev * .75, light={**face.LUMIERES['nuit'], 'ambiance': .13, 'force': .42, 'contre': (((.90, .20, -.30), AMBER, .85), ((-.85, .45, -.4), (150, 180, 255), .8))}, shot=(58, 84, 176),
+                          yaw=.50, pitch=-.16 + .16 * lev, look=(.10, -.25 + .25 * lev), sweat=.35 + tt * .16, **PERE)
+            rain(img, t, 60)
+            once('pere', 'hit', t=b + .5)
+            cam = (1.02 + .10 * ease(tt / 2.2), 88, 170)
+            fxd['tension'] = .2
+        else:                                                         # Cornouailles : deux silhouettes, un éclair, des pétales
+            tt = t - c
+            fl = max(.7, quand("tué", .05, c + 1.15) - c)               # l'éclair tombe sur « tué »
             img = cliff_bg().copy()
-            d = DR(img)
-            stars(img, t, 1, 8, 60, 30)
+            stars(img, t, 1, 8, 60, 34)
             if tt < fl:
-                g = goddess().resize((90, 138), Image.NEAREST)
-                paste(img, g, 72, 124)
-                for ex in (112, 119):
-                    d.rectangle([ex, 170, ex + 1, 171], fill=rgba(STAR))
+                g = en_pied('deesse', 14, 150); ox, oy = 116 - g.width // 2, 262 - 150
+                paste(img, g, ox, oy)
+                for ex, ey in g.yeux:
+                    glow(img, ox + ex, oy + ey, 9, STAR, .7); DR(img).point([(ox + ex, oy + ey), (ox + ex + 1, oy + ey)], fill=rgba((240, 255, 255)))
             else:
-                r = rng(12)
-                for i in range(46):                                   # petals and stars drifting where she stood
-                    u = (tt - fl) * r.uniform(0.18, 0.4)
-                    x = 118 + r.uniform(-34, 34) + math.sin(t * 1.5 + i) * 6 - u * 26
-                    y = lerp(130 + r.uniform(0, 110), 262, min(1, u))
-                    c = r.choice([(250, 240, 226), (246, 200, 196), STAR])
-                    d.rectangle([x, y, x + 1, y + 1], fill=rgba(c))
-            m = man(col=(10, 10, 18))
-            ground_shadow(img, 41, 262, 22)
-            paste(img, m, 24, 262 - 69 + (1 if tt > fl + 0.8 else 0))
-            grass(d, 0, W, 268, 4, t, (18, 24, 34), 9)
-            if fl <= tt < fl + 0.55:
-                q = 1 - (tt - fl) / 0.55
-                d.rectangle([0, 0, W, H], fill=(240, 238, 232, int(255 * q)))
-            once('shot', 'slam', t=7.0 + fl); once('shot2', 'hit', t=7.0 + fl + 0.05)
-            fxd['tension'] = 0.8 if tt < fl + 0.8 else 0.35
-            cam = (1 + 0.22 * ease((tt - 0.8) / 4), 60, 220)
+                d = DR(img); r = rng(12)
+                for i in range(64):
+                    u = (tt - fl) * r.uniform(0.16, 0.36)
+                    x = 118 + r.uniform(-36, 36) + math.sin(t * 1.5 + i) * 7 - u * 34; y = lerp(128 + r.uniform(0, 110), 258, min(1, u))
+                    petale = r.choice([(250, 240, 226), (246, 190, 190), STAR])
+                    d.rectangle([x, y, x + (i % 3 > 0), y + (i % 4 > 1)], fill=rgba(petale))
+            m = man()
+            ground_shadow(img, 41, 262, 22); paste(img, m, 24, 262 - 69 + (1 if tt > fl + 0.8 else 0))
+            grass(DR(img), 0, W, 270, 4, t, (22, 30, 46), 11)
+            if fl <= tt < fl + 0.6:
+                q = 1 - (tt - fl) / 0.6
+                DR(img).rectangle([0, 0, W, H], fill=(240, 238, 232, int(255 * q)))
+            once('shot', 'slam', t=c + fl); once('shot2', 'hit', t=c + fl + 0.05)
+            fxd.update(tension=.6 if tt < fl + .6 else .25, choc=math.exp(-(tt - fl) * 5) if tt > fl else 0, grade='cinema')
+            cam = (1 + 0.24 * ease((tt - 0.9) / 3.5), 58, 222)
         return img, cam, layer, fxd
 
 
-# ============================================================ S7 THE LETTER: she reads, a flower opens; the man in the corridor
+# ============================================================ S7 LA LETTRE : il est là, tout près ; et derrière le docteur, quelqu'un
 class E7:
-    dur = 14.6
-    CUT = 10.2
+    dur, apres = 15.2, 1.3
 
     def frame(self, t):
         layer = new(W, H)
-        fxd = {'vignette': 0.5, 'tension': 0.0}
+        fxd = {'vignette': 0.45, 'tension': 0.0}
         cam = None
-        if t >= self.CUT:
-            typewriter(layer, "À SUIVRE...", self.CUT + 0.5, t, y=140)
-            if t > self.CUT + 2.0:
+        a, b, c, d = minutage(("sans le droit", -.1, 2.7), ("alors", -.1, 5.2), ("tu lui pardonnerais", -.6, 7.1), ("abonne", -.1, 9.5), mini=1.6)
+        coupe = d + 2.45
+        if t >= coupe:
+            typewriter(layer, "À SUIVRE...", coupe + 0.4, t, y=140)
+            if t > coupe + 1.8:
                 for i, s in enumerate(("SCP-166 : R. FISHER-DAVIS", "DRCLEF ET CERASTES", "SCP WIKI - CC BY-SA 3.0")):
                     c = text_img(s, (150, 144, 160))
                     paste(layer, c, (W - c.width) // 2, 274 + 12 * i)
-            return new(W, H, rgba(BLACK)), None, layer, fxd
-        if t < 2.6:                                                   # the airlock at night: his shadow, her back
-            img = cell(t, 0.4, 1.0)
-            paste(img, girl(t, 'stand', look=1, blink=auto_blink(t, 2)), 112, 250 - 83)
-            DR(img).rectangle([73, 0, W, H], fill=(10, 20, 44, 90))
-            paste(img, man(col=(10, 12, 20)), 14, 250 - 69)
+            return new(W, H, rgba(BLACK)), None, layer, {'vignette': .4}
+        if t < a:                                                     # le sas, la nuit : lui d'un côté, elle de l'autre
+            def acteurs(im):
+                ground_shadow(im, 125, 252, 22); paste(im, girl(t, 'stand', look=1, blink=auto_blink(t, 2)), 108, 252 - 83)
+                ground_shadow(im, 30, 252, 22); paste(im, man(rim=(110, 136, 170)), 14, 252 - 69)
+            img = cell(t, .5, 1.0, nuit=.62, actors=[acteurs])
             once('ds', 'drip', t=0.6); once('ds2', 'drip', t=1.7)
-            caption(layer, "CONTACT INTERDIT", 0.5, t, y=22, accent=P['red'])
-            cam = (1 + 0.15 * ease(t / 2.6), 90, 200)
-        elif t < 5.0:                                                 # she reads; the paper blossoms
-            tt = t - 2.6
-            img = cell(t, 0.6, 1.0)
-            paste(img, girl(t, 'letter', blink=tt > 1.6), 102, 250 - 83)
-            k = ease((tt - 0.6) / 1.2)
-            for i, a in enumerate((-120, -80, -50)):
-                vine(img, 122 + i * 3, 216, 12, 610 + i, k, a, t, LEAF_L, 2, True)
-            fireflies(img, t, 2, (76, 130, 176, 240), 12, (255, 240, 190))
-            DR(img).rectangle([0, 0, W, H], fill=(20, 26, 60, 50))
-            img = crop2(img, 79, 150, 90, 160)
-            once('lp', 'paper', t=2.7); once('lb', 'chime', t=3.5)
-            caption(layer, "UNE LETTRE DE SON PÈRE", 2.9, t, y=22, accent=AMBER)
-        else:                                                         # corridor: he leaves; someone stands behind him
-            tt = t - 5.0
-            on = not (3.5 < tt < 4.1)                                 # blackout
-            if tt < 2.0:
-                x = lerp(96, 46, tt / 2.0)
-                spr = doctor(phase=(-x / 26) % 1, prop='bag')[0].transpose(FLIP)
-            else:
-                x = 46
-                spr, _ = doctor(prop='bag', blink=False, mouth='open' if tt > 2.7 else 'neutral', bob=1 if tt < 2.15 else 0)
-                if tt < 2.6:
-                    spr = spr.transpose(FLIP)
-            img = corridor(t, 300, dead_from=420, lit=1 if on else 0)
-            d = DR(img)
-            if 0.8 < tt < 3.5:
-                paste(img, man(True), 136, 254 - 69)
-            if tt >= 4.1:
-                for i in range(3):                                    # only fresh flowers where he stood
-                    vine(img, 144 + i * 7, 256, 14 + i * 4, 640 + i, ease((tt - 4.1) / 0.5), -90, t, LEAF_L, 2, True)
-            ground_shadow(img, x + 18, 254, 18); paste(img, spr, x, 254 - 64)
-            dark(img, 0.25 if on else 0.93)
-            front_leaves(img, 40 + tt * 5, 4)
-            once('tn', 'whisper', t=7.3); once('off', 'switch', t=8.5); once('on', 'buzz', t=9.1); once('fl', 'hop', t=9.2)
-            for i, bt in enumerate((8.6, 8.8, 9.0)):
+            caption(layer, "CONTACT INTERDIT", 0.4, t, y=22, accent=P['red'])
+            cam = (1 + 0.16 * ease(t / a), 86, 204)
+            fxd['grade'] = 'froid'
+        elif t < b:                                                   # par-dessus l'épaule du père : elle ne sait pas
+            tt = t - a
+
+            def acteurs(im):
+                ground_shadow(im, 132, 252, 22); paste(im, girl(t, 'rosary', look=1, blink=auto_blink(t, 2)), 110, 252 - 83)
+            img = crop2(cell(t, 0, 1.0, nuit=.20, actors=[acteurs]), 66, 112, 90, 160)
+            for x in (22, 30, 150):                                   # reflets de la vitre
+                faisceau(img, x, -10, math.pi / 2 - .22, 420, .008, (200, 230, 255), .16, 3)
+            epaule(img, tt, 'gauche', nuance=.58, light='contre', **PERE)
+            cam = (1 + .12 * ease(tt / (b - a)), 124, 176)
+            fxd['grade'] = 'froid'
+        elif t < c:                                                   # la lettre ; la signature s'écrit ; une fleur pousse
+            tt = t - b
+            n = min(8, int(max(0, tt - .15) * 11))
+            img = lettre(t, 1, n, clamp((tt - .8) / 1.0))
+            if n:
+                once(('wr', n), 'paper')
+            once('lp', 'paper', t=b + .05); once('lb', 'chime', t=b + .9)
+            cam = (1 + 0.20 * ease(tt / (c - b)), 104, 196)
+            fxd['grade'] = 'chaud'
+        elif t < d:                                                   # elle lit, puis elle nous regarde
+            tt = t - c
+            leve = max(.6, quand("pardonnerais", -.05, c + 1.2) - c)       # elle lève les yeux vers nous sur « pardonnerais, toi ? »
+            nous = tt > leve
+            img = closeup(cell(t, .6, 1.0, nuit=.25, warm=True), tt, 'inquiet', light='chaud', shot=(60, 90, 196), yaw=.16 if not nous else .02, look=(.05, -.44) if not nous else (0, .02), blink=.5 if tt < leve - .07 else (0.0 if not nous else True),
+                          **ELLE)
+            for i, a in enumerate((-100, -78, -56)):
+                vine(img, 146 + i * 9, H + 4, 44 + i * 9, 660 + i, ease((tt - .2 - i * .15) / 1.0), a, t, LEAF_L if i == 1 else LEAF, 3, True, 2)
+            poussieres(img, t, 4, 36, (255, 240, 190))
+            cam = (1.02 + 0.10 * ease(tt / (d - c)), 90, 182)
+            fxd['grade'] = 'chaud'
+        else:                                                         # couloir : il s'en va ; quelqu'un se tient derrière lui
+            tt = t - d
+            noir = 1.15 <= tt < 1.62
+            la = tt < 1.4
+            homme = _homme()
+            seul = [] if la else [lambda im, c: [vine(im, 104 + i * 9, 256, 46 + (i * 17) % 34, 640 + i, ease((tt - 1.5) / .4), -90, t, LEAF_L, 2, True, 2) for i in range(7)]]
+            dec = corridor(t, 300, dead_from=460, lit=0 if noir else 1, ambiance=(.05, .06, .10) if noir else (.40, .46, .56),
+                           actors=[lambda im, c: paste(im, homme, 98, 254 - homme.height + 2)] if la else seul)
+            u = tt - 1.62
+            tete = 0 if tt < 1.15 else round(ease(clamp(u / .16)) * 4) / 4
+            yx = lerp(-.62, .50, tete)
+            lk = (-.10, .02) if tt < .62 else ((.42, .04) if tt < 1.62 else (.22, .02))
+            img = closeup(dec, tt, 'calme', 'surpris', 0 if tt < 1.15 else 1, light='neon', dim=.10 if noir else 1.0, shot=(50, 66, 168), yaw=yx, look=lk, blink=False if tt > .5 else True, derive=0, flou=3.2, vent=.8 if 0 < u < .2 else 0)
+            once('tn', 'whisper', t=d + .4); once('off', 'switch', t=d + 1.15); once('on', 'buzz', t=d + 1.6); once('fl', 'hop', t=d + 1.7)
+            for i, bt in enumerate((d + 1.22, d + 1.36, d + 1.5)):
                 once(('far', i), 'step', 'stone', t=bt)
-            fxd['tension'] = 0.2 if tt < 2.6 else 0.6
-            cam = (1 + 0.14 * ease((tt - 2.4) / 2.5), 100, 200)
-            if t > self.CUT - 0.12:
-                dark(img, 1)
-                once('cutoff', 'switch', t=self.CUT - 0.12)
+            fxd.update(tension=.2 if tt < 1.1 else .55, choc=math.exp(-u * 7) * .6 if u > 0 else 0)
+            cam = (1 + 0.10 * ease(tt / 2.4), 88, 172)
+            if t > coupe - 0.10:
+                once('cutoff', 'switch', t=coupe - 0.10)
+                return new(W, H, rgba(BLACK)), None, layer, {'vignette': .4}
         return img, cam, layer, fxd
 
 
 SCENES = [E1, E2, E3, E4, E5, E6, E7]
 
-TRANSITIONS = [("door", 0.8), ("wipe", 0.5), ("cross", 0.6), ("black", 0.6), ("cross", 0.6), ("black", 0.8)]
+TRANSITIONS = [("door", 0.8), ("wipe", 0.5), ("flash", 0.3), ("black", 0.6), ("cross", 0.6), ("black", 0.8)]
 
 SOUND = {
     "surface": ["stone", "tile", "tile", "tile", "wood", "stone", "tile"],
     "ambience": ["wind", "hum", "muffled", "forest", "hum", "rain", "hum"],
-    "music": [(0, 2.4, "dark"), (0, 5.8, "curious"), (2, 1.5, "silence"), (3, 0.2, "box"), (3, 6.8, "silence"),
-              (4, 0.2, "dark"), (5, 0.0, "silence"), (5, 8.6, "dark"), (6, 2.6, "box"), (6, 5.0, "dark"), (6, 10.2, "cut")],
+    "music": [(0, 2.4, "dark"), (0, ("ce soir", 0, 6.0), "curious"), (2, ("s'éteint", .1, 2.3), "silence"), (3, 0.2, "box"), (3, ("ici, le danger", -.1, 5.8), "silence"),
+              (4, 0.2, "dark"), (5, 0.0, "silence"), (5, ("tué", 1.3, 9.2), "dark"), (6, ("alors", 0, 5.2), "box"), (6, ("abonne", -.1, 9.5), "dark"), (6, ("abonne", 2.33, 11.9), "cut")],
     "root": -4,
 }
 
@@ -1226,7 +1467,7 @@ META = {
     "title": "Dr Pixel - Épisode 27 : La fille de la Déesse (SCP-166)",
     "file": "DrPixel-EP027-SCP-166.mp4",
     "voice": "Charon",
-    "rev": 1,
+    "rev": 2,
     "tiktok_title": "Dr Pixel et la fille de la Déesse, SCP-166",
     "caption": ("Elle peut ramener l'humanité à l'âge de pierre... et son père lui cache un terrible secret 🦌 "
                 "Tu lui pardonnerais, toi ? "

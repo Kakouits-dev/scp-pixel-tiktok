@@ -123,14 +123,21 @@ def dither_grad(w, h, stops, levels=10):
 
 
 def glow(dst, cx, cy, r, col, strength=0.5):
-    """Soft additive-ish radial glow, quantised to 3 rings (retro)."""
-    lay = new(dst.width, dst.height)
-    d = ImageDraw.Draw(lay)
-    for i, k in enumerate((1.0, 0.66, 0.36)):
-        rr = r * k
-        a = int(255 * strength * (0.25 + 0.25 * i))
-        d.ellipse([cx - rr, cy - rr, cx + rr, cy + rr], fill=rgba(col, a))
-    dst.alpha_composite(lay)
+    """Halo de lumière : dégradé continu et tramé (plus d'anneaux visibles)."""
+    x0, y0 = max(0, int(cx - r)), max(0, int(cy - r))
+    x1, y1 = min(dst.width, int(cx + r) + 2), min(dst.height, int(cy + r) + 2)
+    if r <= 0 or x1 <= x0 or y1 <= y0 or strength <= 0:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    f = np.clip(1 - np.hypot(xx - cx, yy - cy) / r, 0, 1) ** 1.6
+    s = min(1.0, strength)
+    pic = 1 - (1 - .25 * s) * (1 - .5 * s) * (1 - .75 * s)
+    n = 10
+    q = np.floor(f * n + BAYER[yy % 4, xx % 4]) / n
+    lay = np.zeros((y1 - y0, x1 - x0, 4), np.uint8)
+    lay[:, :, :3] = np.array(col[:3], np.uint8)
+    lay[:, :, 3] = np.clip(q * pic * 255, 0, 255).astype(np.uint8)
+    dst.alpha_composite(Image.fromarray(lay), (x0, y0))
 
 
 def upscale(img):

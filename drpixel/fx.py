@@ -9,12 +9,15 @@ Les bruitages se déclenchent depuis les scènes : fx.ev(), fx.once(), fx.doctor
 fx.caption() (bip par lettre). La musique et les ambiances se décrivent dans SOUND (voir soundtrack()).
 """
 import math
+import unicodedata
+from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from lib import (W, H, SCALE, OUT, P, BAYER, new, outline, paste, lerp, clamp, ease, ease_out, mix, glow, text_img, rgba, DR, rng,
                  dither_grad)
 from chars import doctor as _doctor
 import face
+import hd
 
 # ============================================================ sound events (filled while frames are drawn)
 EVENTS = []          # (scene, t, kind, param)
@@ -22,8 +25,43 @@ _state = {}
 CUR = {'scene': 0, 't': 0.0, 'surface': 'tile'}
 
 
+VOIX = []            # par scène : {"texte": lettres sans accents ni espaces, "t": instant de chacune dans la scène}
+
+
 def reset():
     EVENTS.clear(); _state.clear()
+
+
+def quand(mots, avance=0.0, defaut=None, fin=False, scene=None):
+    """Instant (dans la scène) où la voix prononce `mots` : c'est ainsi qu'un plan ou un effet tombe pile sur la parole.
+    avance = décalage en secondes (négatif = un peu avant) ; fin=True = à la fin de ces mots. Le texte cherché est celui qui est LU
+    ("say" si présent). Exemple : if t > quand("éliminer"): ...  En test sans voix, l'instant est estimé."""
+    i = CUR['scene'] if scene is None else scene
+    if i < len(VOIX):
+        v = VOIX[i]
+        s = unicodedata.normalize("NFD", mots.lower())
+        n = "".join(c for c in s if c.isascii() and c.isalnum())
+        p = v["texte"].find(n)
+        if p >= 0:
+            return max(0.0, v["t"][p + len(n) if fin else p] + avance)
+        print("quand() : texte introuvable dans la narration de la scène", i + 1, ":", mots)
+    return max(0.0, (defaut if defaut is not None else 0.0) + avance)
+
+
+def minutage(*jalons, mini=.8):
+    """Débuts des plans d'une scène, calés sur la voix. Chaque jalon est un nombre, ou ("mots lus", avance, valeur par défaut).
+    Garantit l'ordre et au moins `mini` secondes par plan :
+
+        a, b, c = minutage(3.0, ("quinze mètres", -.3, 3.2), ("caméras", -1.0, 9.0))
+        if t < a: ...   elif t < b: ...   (dans chaque plan, compter le temps depuis son début : tt = t - a)"""
+    cle = (CUR['scene'], 'minutage', jalons)
+    if cle not in _state:
+        out, bas = [], 0.0
+        for j in jalons:
+            v = float(j) if isinstance(j, (int, float)) else quand(j[0], j[1] if len(j) > 1 else 0.0, j[2] if len(j) > 2 else None)
+            bas = max(v, bas + mini); out.append(bas)
+        _state[cle] = out
+    return _state[cle]
 
 
 def set_now(scene, t, surface='tile'):
@@ -88,7 +126,9 @@ def silhouette(spr, col=(16, 12, 20), alpha=255):
 def ground_shadow(img, cx, gy, w, light_x=None, strength=90):
     """Soft contact shadow, pushed away from the light source (light_x)."""
     off = 0 if light_x is None else clamp((cx - light_x) * 0.12, -8, 8)
-    DR(img).ellipse([cx - w / 2 + off, gy - 2, cx + w / 2 + off + abs(off) * 0.6, gy + 2], fill=(10, 8, 20, strength))
+    d = DR(img)
+    d.ellipse([cx - w / 2 + off - 2, gy - 3, cx + w / 2 + off + abs(off) * 0.8 + 2, gy + 3], fill=(10, 8, 20, strength * 2 // 5))
+    d.ellipse([cx - w / 2 + off * .5 + 1, gy - 2, cx + w / 2 + off * .5 - 1, gy + 1], fill=(10, 8, 20, strength * 3 // 4))
 
 
 def heart(d, x, y, a=255, col=(255, 110, 140)):
@@ -101,6 +141,23 @@ def bell_float(t, i, n, x0, y0, rise=50, sway=5, speed=0.55):
     u = (t * speed + i / n) % 1
     x = x0 + math.sin(u * math.pi * 2 + i) * sway * math.sin(u * math.pi)
     return x, y0 - rise * u, int(255 * math.sin(u * math.pi) ** 0.7)
+
+
+def poussieres(img, t, seed=5, n=22, col=(255, 246, 220), zone=(0, 0, W, H), force=1.0):
+    """Poussières qui flottent et s'allument en passant dans la lumière : visibles seulement là où le décor est clair."""
+    a = np.asarray(img)
+    r = rng(seed); d = DR(img)
+    x0, y0, x1, y1 = zone
+    for i in range(n):
+        x = x0 + (r.uniform(0, x1 - x0) + t * r.uniform(-3, 4) + 5 * math.sin(t * r.uniform(.2, .7) + i)) % (x1 - x0)
+        y = y0 + (r.uniform(0, y1 - y0) - t * r.uniform(1, 5) + 3 * math.cos(t * .6 + i * 2)) % (y1 - y0)
+        yi, xi = min(int(y), a.shape[0] - 1), min(int(x), a.shape[1] - 1)
+        lum = a[max(0, yi - 2):yi + 3, max(0, xi - 2):xi + 3, :3].mean() / 255.0
+        k = clamp((lum - .16) * 2.2) * (.55 + .45 * math.sin(t * 1.7 + i * 2.3)) * force
+        if k > .08:
+            d.point((x, y), fill=rgba(col, int(210 * k)))
+            if i % 4 == 0:
+                d.point([(x + 1, y), (x, y + 1)], fill=rgba(col, int(90 * k)))
 
 
 def snow_layers(img, t, seed, area=(0, 0, W, H), dens=1.0):
@@ -132,16 +189,81 @@ def smoke(img, t, x0, y0, n=16, col=(205, 210, 230)):
         d.ellipse([x - r, y - r, x + r, y + r], fill=rgba(col, int(150 * (1 - u) ** 1.3)))
 
 
+def _voisins(a):
+    p = np.pad(a, ((1, 1), (1, 1), (0, 0)), mode='edge').astype(np.int32)
+    h, w = a.shape[:2]
+    return lambda dy, dx: p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+
+
+def _pareil(a, b, tol=18):
+    """Deux couleurs assez proches pour appartenir au même aplat ?"""
+    d = a - b
+    y = .30 * d[..., 0] + .59 * d[..., 1] + .11 * d[..., 2]
+    return np.abs(y) + .5 * np.abs(d[..., 0] - y) + .5 * np.abs(d[..., 2] - y) + 2 * np.abs(d[..., 3]) <= tol
+
+
+def detramer(img, tol=30):
+    """Efface la trame (petits damiers des dégradés) sans toucher aux contours : à faire avant un gros zoom, où elle deviendrait
+    un carrelage. Chaque pixel prend la moyenne de ses voisins de teinte proche."""
+    a = np.asarray(img).astype(np.int32)
+    h, w = a.shape[:2]
+    p = np.pad(a, ((2, 2), (2, 2), (0, 0)), mode='edge')
+    seuil = np.clip(7 + a[:, :, :3].max(2) * .14, 10, tol)                   # dans le noir, un petit écart compte déjà
+    som, nb = np.zeros(a.shape, np.float32), np.zeros((h, w, 1), np.float32)
+    for dy in range(-2, 2):
+        for dx in range(-2, 2):
+            v = p[2 + dy:2 + dy + h, 2 + dx:2 + dx + w]
+            ok = (np.abs(v - a)[:, :, :3].max(2) <= seuil)[:, :, None]
+            som += v * ok; nb += ok
+    return Image.fromarray(np.clip(som / nb + .5, 0, 255).astype(np.uint8))
+
+
+def agrandir(img, k):
+    """Agrandit un dessin 2, 3, 4 ou 6 fois en REDESSINANT ses contours (Scale2x / Scale3x) : les courbes et les diagonales
+    retrouvent la finesse du reste de l'image, sans flou ni gros carrés."""
+    a = np.asarray(img)
+    if k in (4, 6):
+        a = np.asarray(agrandir(img, 2)); k //= 2
+    o = np.repeat(np.repeat(a, k, 0), k, 1)
+    if k not in (2, 3):
+        return Image.fromarray(o)
+    g = _voisins(a)
+    A, B, C, D, E, F_, G, H_, I = [g(y, x) for y in (-1, 0, 1) for x in (-1, 0, 1)]
+    db, bf, dh, hf = _pareil(D, B), _pareil(B, F_), _pareil(D, H_), _pareil(H_, F_)
+    c1, c2, c3, c4 = db & ~dh & ~bf, bf & ~db & ~hf, dh & ~db & ~hf, hf & ~dh & ~bf
+    rouge = (a[..., 0] > 190) & (a[..., 1] < 90) & (a[..., 2] < 100)      # la croix rouge du badge reste une croix
+    fixe = np.zeros_like(rouge)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            fixe |= np.roll(rouge, (dy, dx), (0, 1))
+    c1, c2, c3, c4 = (c & ~fixe for c in (c1, c2, c3, c4))
+    if k == 2:
+        regles = ((c1, D, 0, 0), (c2, F_, 0, 1), (c3, D, 1, 0), (c4, F_, 1, 1))
+    else:
+        ea, ec, eg, ei = _pareil(E, A), _pareil(E, C), _pareil(E, G), _pareil(E, I)
+        regles = ((c1, D, 0, 0), ((c1 & ~ec) | (c2 & ~ea), B, 0, 1), (c2, F_, 0, 2), ((c1 & ~eg) | (c3 & ~ea), D, 1, 0),
+                  ((c2 & ~ei) | (c4 & ~ec), F_, 1, 2), (c3, D, 2, 0), ((c3 & ~ei) | (c4 & ~eg), H_, 2, 1), (c4, F_, 2, 2))
+    for m, src, oy, ox in regles:
+        o[oy::k, ox::k][m] = src[m]
+    return Image.fromarray(o)
+
+
 def crop2(img, x, y, w, h):
-    """Close shot: crop then enlarge the WHOLE image back to 180x320 (integer factors look best)."""
-    return img.crop((int(x), int(y), int(x) + w, int(y) + h)).resize((W, H), Image.NEAREST)
+    """Plan de coupe : recadre puis agrandit jusqu'à 180x320 en redessinant les contours. Choisir w = 90 (x2), 60 (x3),
+    45 (x4) ou 30 (x6) et h = w * 16 / 9 ; les autres tailles sont agrandies plus simplement."""
+    c = img.crop((int(x), int(y), int(x) + w, int(y) + h))
+    k = W // w
+    if w * k == W and k in (2, 3, 4, 6):
+        c = agrandir(detramer(c), k)
+        if c.height >= H:
+            return c.crop((0, 0, W, H))
+    return c.resize((W, H), Image.NEAREST)
 
 
 def shake(img, t, amp=2):
     dx = int(round(math.sin(t * 71) * amp)); dy = int(round(math.cos(t * 53) * amp))
-    out = new(W, H, rgba((10, 8, 14)))
-    paste(out, img, dx, dy)
-    return out
+    a = np.asarray(img)
+    return Image.fromarray(a[np.clip(np.arange(a.shape[0]) - dy, 0, a.shape[0] - 1)][:, np.clip(np.arange(a.shape[1]) - dx, 0, a.shape[1] - 1)])
 
 
 def crt(img, box, t, seed=0):
@@ -227,6 +349,11 @@ def warning_card(layer, lines, t, t_end=2.4):
     d.rectangle([0, 0, W, H], fill=(10, 8, 14, 255))
     k = ease_out(t / 0.3)
     once('warn', 'reveal', t=0.0)
+    for yb, sens in ((84, 1), (190, -1)):                                 # bandes de chantier qui défilent
+        for x in range(-24, W + 24, 16):
+            xx = x + (t * 14 * sens) % 16
+            d.polygon([(xx, yb + 8), (xx + 8, yb), (xx + 16, yb), (xx + 8, yb + 8)], fill=(232, 178, 44, int(255 * k)))
+        d.rectangle([0, yb - 2, W, yb - 1], fill=(232, 178, 44, int(130 * k))); d.rectangle([0, yb + 9, W, yb + 10], fill=(232, 178, 44, int(130 * k)))
     ti = text_img("AVERTISSEMENT", (226, 58, 70), shadow=(40, 10, 16), scale=2)
     paste(layer, ti, (W - ti.width) // 2, int(lerp(96, 110, k)))
     d.rectangle([20, 140, W - 20, 141], fill=(226, 58, 70, int(255 * k)))
@@ -236,6 +363,72 @@ def warning_card(layer, lines, t, t_end=2.4):
     if t > t_end - 0.4:
         d.rectangle([0, 0, W, H], fill=(10, 8, 14, int(255 * (t - (t_end - 0.4)) / 0.4)))
     return True
+
+
+@lru_cache(maxsize=4)
+def _logo():
+    """Les lettres du titre, une par une : dégradé clair, tranche bleue, contour noir ; et la croix rouge à la place de l'espace."""
+    out = []
+    for i, ch in enumerate("DR PIXEL"):
+        if ch == ' ':
+            m = np.zeros((21, 14), bool); m[8:13, 0:13] = True; m[4:17, 4:9] = True
+            haut, bas, tranche = (255, 104, 104), (206, 34, 54), (110, 16, 40)
+        else:
+            m = np.asarray(text_img(ch, (255, 255, 255), scale=3))[9:30, :15, 3] > 0
+            haut, bas, tranche = (255, 255, 252), (150, 196, 226), (34, 70, 110)
+        h, w = m.shape
+        a = np.zeros((h + 8, w + 6, 4), np.uint8)
+        for k in range(4, 0, -1):                                       # épaisseur
+            a[1 + k:1 + k + h, 1 + (k + 1) // 2:1 + (k + 1) // 2 + w][m] = tranche + (255,)
+        y = np.arange(h)[:, None] / (h - 1)
+        g = np.array(haut) * (1 - y[:, :, None]) + np.array(bas) * y[:, :, None]
+        g = np.broadcast_to(g, (h, w, 3)).copy()
+        bord = m & ~np.roll(m, 1, 0); bord[0] |= m[0]
+        g[bord] = (255, 255, 255)
+        z = a[1:1 + h, 1:1 + w]; z[m, :3] = g[m]; z[m, 3] = 255
+        out.append(((0, 18, 41, 62, 80, 98, 116, 134)[i], outline(Image.fromarray(a), (12, 10, 22, 255), diag=True)))
+    return out
+
+
+def titre(layer, t, episode, accent=(110, 220, 210), y=38, fin=3.0):
+    """Le logo animé de la série, à mettre au début de chaque épisode (après le carton d'avertissement) : fx.titre(calque, t, 28).
+    Les lettres tombent une à une, la croix rouge bat, un éclat passe, puis tout remonte à `fin`."""
+    if t < 0 or t > fin + .5:
+        return
+    x0 = (W - 149) // 2
+    sortie = ease(clamp((t - fin) / .45)) * 110
+    for i, (dx, im) in enumerate(_logo()):
+        u = clamp((t - i * .045) / .34)
+        if u <= 0:
+            continue
+        if u >= .62:
+            once(('titre', i), 'clank' if i == 2 else 'key', t=i * .045 + .21)
+        b = 1 - abs(math.cos(u * math.pi * 1.5)) * (1 - u) ** 1.2          # chute avec rebond
+        yy = lerp(-46, y, b) - sortie
+        if i == 2 and t > .7:                                             # la croix bat comme un coeur
+            p = max(0, math.sin((t - .7) * 7)) ** 6
+            n = 1 + .14 * p
+            im = im.resize((int(im.width * n), int(im.height * n)), Image.NEAREST)
+            dx -= (n - 1) * 7; yy -= (n - 1) * 10
+        paste(layer, im, x0 + dx - 1, yy)
+    if .95 < t < 1.45 and not sortie:                                     # éclat
+        a = np.array(layer)
+        yy, xx = np.mgrid[y:y + 24, x0:x0 + 154]
+        k = np.abs(xx - x0 - lerp(-30, 180, (t - .95) / .5) + (yy - y) * .6) < 5
+        z = a[y:y + 24, x0:x0 + 154]
+        q = k & (z[:, :, 3] > 0) & (z[:, :, :3].sum(2) > 330)
+        z[q, :3] = 255
+        layer.paste(Image.fromarray(a))
+    if t > .55:
+        s = f"ÉPISODE {episode}" if not isinstance(episode, str) else episode
+        ti = text_img(s, accent, shadow=(12, 10, 22))
+        w = int((ti.width + 18) * ease_out((t - .55) / .25))
+        yb = y + 34 - sortie
+        d = DR(layer)
+        d.rectangle([W / 2 - w / 2, yb, W / 2 + w / 2, yb + 13], fill=(12, 10, 22, 205))
+        d.rectangle([W / 2 - w / 2, yb + 13, W / 2 + w / 2, yb + 13], fill=rgba(accent))
+        if t > .75:
+            paste(layer, ti, (W - ti.width) // 2, yb - 1)
 
 
 def typewriter(layer, s, t_in, t, y=140, cps=7, col=(236, 232, 226), scale=2):
@@ -259,15 +452,52 @@ def typewriter(layer, s, t_in, t, y=140, cps=7, col=(236, 232, 226), scale=2):
 CADRES = {'poitrine': (42, 84, 146), 'gros': (62, 86, 168), 'tres_gros': (86, 80, 178), 'yeux': (108, 84, 172)}
 
 
-def backdrop(img, flou=4.0, dark=0.62, zoom=1.5, cx=W / 2, cy=150, niveaux=14):
-    """Le décor de la scène vu flou derrière un visage : agrandi, adouci puis re-tramé, donc toujours en pixel art."""
+@lru_cache(maxsize=16)
+def _disque(r):
+    n = int(math.ceil(r))
+    y, x = np.mgrid[-n:n + 1, -n:n + 1]
+    k = np.clip(r + .5 - np.hypot(x, y), 0, 1) * (.8 + .2 * np.hypot(x, y) / max(r, 1))      # bord un peu plus clair, comme un vrai objectif
+    return (k / k.sum()).astype(np.float32)
+
+
+def flouter(img, r=6.0, eclat=3.0, garde=None):
+    """Met une image hors du point (profondeur de champ) : les lampes et les petites lumières deviennent des ronds de bokeh.
+    Le flou reste lisse à l'écran, contrairement au pixel art net. garde = masque (h, w) booléen des pixels à laisser nets."""
+    from scipy.signal import fftconvolve
+    a = np.asarray(img.convert("RGB")).astype(np.float32) / 255.0
+    n = int(math.ceil(r)) + 1
+    p = np.pad(a, ((n, n), (n, n), (0, 0)), mode='edge') ** eclat
+    k = _disque(r)
+    b = np.stack([fftconvolve(p[:, :, c], k, mode='same') for c in range(3)], 2)[n:-n, n:-n]
+    b = np.clip(b, 0, 1) ** (1 / eclat)
+    out = np.zeros(a.shape[:2] + (4,), np.uint8)
+    out[:, :, :3] = np.clip(b * 255, 0, 255); out[:, :, 3] = hd.FLOU
+    if garde is not None:
+        out[garde] = np.asarray(img.convert("RGBA"))[garde]; out[garde, 3] = 255
+    return Image.fromarray(out)
+
+
+def backdrop(img, flou=6.0, dark=0.72, zoom=1.5, cx=W / 2, cy=150):
+    """Le décor de la scène derrière un visage : agrandi, assombri et hors du point (vrai flou d'objectif)."""
     w, h = W / zoom, H / zoom
     x0, y0 = clamp(cx - w / 2, 0, W - w), clamp(cy - h / 2, 0, H - h)
-    b = img.convert("RGB").resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + w, y0 + h)).filter(ImageFilter.GaussianBlur(flou))
-    a = np.array(b).astype(np.float32) * dark / 255.0 * (niveaux - 1)
-    th = BAYER[np.arange(H) % 4][:, np.arange(W) % 4][:, :, None]
-    a = np.clip(np.floor(a + th), 0, niveaux - 1) / (niveaux - 1) * 255
-    return Image.fromarray(a.astype(np.uint8)).convert("RGBA")
+    b = np.asarray(img.convert("RGB").resize((W, H), Image.BILINEAR, box=(x0, y0, x0 + w, y0 + h))).astype(np.float32) * dark
+    return flouter(Image.fromarray(b.astype(np.uint8)), flou)
+
+
+def faisceau(img, x, y, angle, long=150, ouverture=.30, col=(255, 240, 200), force=.55, depart=4.0):
+    """Faisceau de lumière à bords doux (torche, projecteur, lampe) partant de (x, y) ; angle en radians, 0 = vers la droite,
+    pi/2 = vers le bas ; ouverture = demi-angle ; depart = demi-largeur à la source."""
+    yy, xx = np.mgrid[0:img.height, 0:img.width]
+    dx, dy = xx - x, yy - y
+    u, v = dx * math.cos(angle) + dy * math.sin(angle), -dx * math.sin(angle) + dy * math.cos(angle)
+    larg = depart + np.maximum(u, 0) * math.tan(ouverture)
+    k = np.clip(1.12 - np.abs(v) / larg, 0, 1) ** 1.3 * np.clip(u / 3 + .4, 0, 1) * np.clip(1 - u / long, 0, 1) ** 1.25 * force
+    n = 14
+    q = np.clip(np.floor(k * n + BAYER[yy % 4, xx % 4]) / n, 0, 1)
+    lay = np.zeros((img.height, img.width, 4), np.uint8)
+    lay[:, :, :3] = np.array(col[:3], np.uint8); lay[:, :, 3] = q * 255
+    img.alpha_composite(Image.fromarray(lay))
 
 
 def _paupiere(t, graine, periode):
@@ -280,7 +510,7 @@ def _paupiere(t, graine, periode):
 
 def closeup(decor, t, mood='calme', to=None, k=0.0, light='neon', shot='gros', yaw=.62, pitch=0.0, roll=0.0,
             look=None, blink=True, dim=1.0, sweat=None, reflect=None, glint=None, bubble=None, bubble_t=0.0,
-            x=0, y=0, seed=1, derive=1.0, fond=None, **reglages):
+            x=0, y=0, seed=1, derive=1.0, fond=None, flou=6.0, dolly=0.0, **reglages):
     """Plan complet sur le visage du docteur (180x320), à utiliser pour TOUS les passages où on le voit de près.
     Il respire, cligne, bouge les yeux, tremble quand il a peur, et reçoit la lumière de la scène.
 
@@ -295,7 +525,11 @@ def closeup(decor, t, mood='calme', to=None, k=0.0, light='neon', shot='gros', y
     dim      intensité de la lumière (la faire varier = néon qui faiblit, 0.15 = presque noir)
     reflect  image RGBA reflétée dans ses lunettes (le SCP en face de lui)
     glint    0..1 : un éclat traverse ses verres (yeux cachés au passage) ; bubble '!' ou '?' apparaît à bubble_t
-    blink    True (naturel), False (il fixe) ou 0..1 (paupières pilotées par la scène) ; derive 0 = tête immobile"""
+    blink    True (naturel), False (il fixe) ou 0..1 (paupières pilotées par la scène) ; derive 0 = tête immobile
+    geste    un geste de la main, gk 0..1 = progression (faire monter gk en 0.3 à 0.5 s) : 'lunettes' (il les remonte), 'bouche'
+             (main devant la bouche), 'menton' (il réfléchit), 'doigt' (index levé), 'torche' (lampe allumée), 'fiche' (il lit),
+             'front' (il s'essuie). 'doigt', 'torche' et 'fiche' : prendre shot='poitrine'
+    flou     flou du décor derrière lui ; dolly > 0 : le décor s'approche pendant que le visage ne bouge pas (malaise)"""
     h = face.humeur(mood, to, k)
     tremble, souffle = h.pop('tremble'), h.pop('souffle')
     L = dict(face.LUMIERES[light] if isinstance(light, str) else light)
@@ -321,6 +555,9 @@ def closeup(decor, t, mood='calme', to=None, k=0.0, light='neon', shot='gros', y
     dy = round(math.sin(t * 2 * math.pi * souffle) * (1.0 if souffle < .7 else 1.6))
     if sweat is None:
         sweat = .24 + t * .22 if tremble > .5 else 0.0
+    if reglages.get('geste') == 'torche' and reglages.get('gk', 1) > .4:                 # la lampe rebondit sur lui
+        L['contre'] = L['contre'] + (((.80 if yaw >= 0 else -.80, -.42, .10), (255, 224, 160), .75 * dim),)
+        ox -= 20 if yaw >= 0 else -20
     if glint is not None:
         L['eclat'] = lerp(-.75, .75, glint); L['voile'] = .85 * math.sin(clamp(glint) * math.pi) ** 2
     h.update(L); h.update(reglages)
@@ -328,59 +565,71 @@ def closeup(decor, t, mood='calme', to=None, k=0.0, light='neon', shot='gros', y
     if fond is not None:
         img = fond.copy()
     elif decor is not None:
-        img = backdrop(decor, dark=.62 * clamp(dim, .2, 1.0))
+        img = backdrop(decor, flou, dark=.72 * clamp(dim, .2, 1.0), zoom=1.5 + .55 * dolly, cx=W / 2 - yaw * 14, cy=150)
     else:
         o, c = L['teinte'] or ((.5, .5, .6), (1, 1, 1))
-        img = dither_grad(W, H, [(0, tuple(int(26 * q) for q in o)), (.55, tuple(int(66 * q * dim) for q in c)), (1, tuple(int(30 * q) for q in o))], 9)
+        yy, xx = np.mgrid[0:H, 0:W]
+        lx, ly = L['lumiere'][0], L['lumiere'][1]
+        k = np.clip(1 - np.hypot((xx - W * (.5 + .35 * lx)) / 150, (yy - H * (.42 - .25 * ly)) / 210), 0, 1)[:, :, None] ** 1.3
+        a = np.zeros((H, W, 4), np.uint8)
+        a[:, :, :3] = np.clip(np.array(o) * 26 * (1 - k) + np.array(c) * 92 * dim * k, 0, 255); a[:, :, 3] = hd.FLOU
+        img = Image.fromarray(a)
     paste(img, v, x + dx, y + dy)
+    yeux = [(ex + x + dx, ey + y + dy) for ex, ey in v.yeux]
+    lam = getattr(v, 'lampe', None)
+    if lam:                                                            # la torche éclaire vraiment
+        tr = math.sin(t * 9) * .012
+        faisceau(img, lam[0] + x + dx, lam[1] + y + dy, lam[2] + tr, 220, .34, (255, 240, 196), .85 * dim, 11)
+        glow(img, lam[0] + x + dx, lam[1] + y + dy, 34, (255, 246, 214), 1.0)
     if bubble and t >= bubble_t:
         b = face.bulle(bubble, clamp((t - bubble_t) / .22))
         bx = clamp(ox + (1.32 if yaw >= 0 else -1.32) * sc - 20, 4, W - 44)
         by = max(40, oy - 2.05 * sc) + round(math.sin((t - bubble_t) * 5))
         paste(img, b.transpose(Image.FLIP_LEFT_RIGHT) if yaw < 0 and bubble != '?' else b, bx, by)
+    img.yeux = yeux                                                    # où sont ses yeux dans l'image (pour y poser une lueur)
     return img
 
 
-# ============================================================ video post-processing (1080x1920)
-OW, OH = W * SCALE, H * SCALE
-_yy, _xx = np.mgrid[0:OH, 0:OW]
-RAD = (np.sqrt(((_xx - OW / 2) / (OW / 2)) ** 2 + ((_yy - OH / 2) / (OH / 2)) ** 2) / 1.414).astype(np.float32)
-SCAN = np.where((_yy % SCALE) == SCALE - 1, 0.86, 1.0).astype(np.float32)[:, :, None]
-VIGM = np.clip(RAD - 0.25, 0, 1)[:, :, None] ** 1.5 * 1.6
-CAM = np.clip((RAD - 0.35) * 2.2, 0, 1)
-del _yy, _xx
+def reaction(decor, t, de='calme', vers='peur', t0=.55, yaw0=None, yaw=.62, look=(.20, -.02), geste=None, zoom=.10, shot='gros', **kw):
+    """Une réaction jouée en trois temps, comme un acteur : les yeux partent, la tête suit, puis l'expression tombe (avec un
+    petit sursaut). Rend (image, caméra) : `img, cam = reaction(self.decor(t), tt, 'calme', 'terreur', light='rouge')`.
+    t0 = instant où il remarque quelque chose ; geste = main qui arrive juste après ; autres réglages : ceux de closeup()."""
+    yaw0 = yaw * .35 if yaw0 is None else yaw0
+    u = t - t0
+    tete = round(ease(clamp((u - .10) / .28)) * 4) / 4
+    k = round(clamp((u - .26) / .22) * 4) / 4
+    fort = vers in ('surpris', 'peur', 'terreur')
+    saut = math.exp(-max(0.0, u - .26) * 9) * math.sin(clamp((u - .26) / .10) * math.pi / 2) if u > .26 else 0.0
+    if 'blink' not in kw:
+        kw['blink'] = .15 if 0 <= u < .07 else (False if 0 <= u < 1.4 and fort else True)      # il cligne en partant, puis fixe
+    if geste:
+        kw.update(geste=geste, gk=clamp((u - .45) / .40))
+    img = closeup(decor, t, de, vers, k, shot=shot, yaw=lerp(yaw0, yaw, tete), look=look if u >= 0 else kw.pop('look0', None),
+                  y=-round(5 * saut) if fort else 0, vent=saut if fort else 0.0, derive=1.0 if u > .6 or u < 0 else 0.0, **{q: v for q, v in kw.items() if q != 'look0'})
+    z = 1 + zoom * ease(clamp(t / 3.0)) + (.07 * saut if fort else 0)
+    return img, (z, W / 2 if shot != 'yeux' else 88, 160)
+
+
+def epaule(img, t, cote='gauche', taille=1.0, light='contre', nuance=.55, yaw=None, **kw):
+    """Plan par-dessus l'épaule : le docteur de dos au premier plan, face à ce que montre `img` (le SCP, une porte, un écran).
+    Dessine sur img. cote = côté de l'image où il se tient ; nuance = assombrissement (0 = éclairé normalement)."""
+    s = 1 if cote == 'gauche' else -1
+    y0 = math.sin(t * 2 * math.pi * .3) * .8
+    yw = (math.pi - .42) if yaw is None else yaw
+    v = face.visage(scale=47 * taille, h=H + 6, ox=(30 if s > 0 else W - 30), oy=212, yaw=yw * s, pitch=.04, **{**face.LUMIERES[light], **kw})
+    a = np.array(v).astype(np.float32)
+    a[:, :, :3] *= 1 - nuance * .75
+    paste(img, Image.fromarray(a.astype(np.uint8)), 0, round(y0))
+    return img
+
+
+# ============================================================ image finale (1080x1920) : tout est dans hd.py
+OW, OH = hd.OW, hd.OH
 
 
 def compose(out):
-    """Scene output -> float32 1080x1920x3 with camera zoom, text layer, aberration, vignette, scanlines."""
-    if not isinstance(out, tuple):
-        out = (out, None, None, {})
-    img, cam, layer, fxd = (tuple(out) + (None, None, {}))[:4]
-    fxd = fxd or {}
-    a = np.array(img.convert("RGB"))
-    big = np.repeat(np.repeat(a, SCALE, 0), SCALE, 1)
-    if cam and cam[0] > 1.001:
-        z, cx, cy = cam
-        w, h = OW / z, OH / z
-        x0 = min(max(cx * SCALE - w / 2, 0), OW - w); y0 = min(max(cy * SCALE - h / 2, 0), OH - h)
-        big = np.array(Image.fromarray(big).resize((OW, OH), Image.NEAREST, box=(x0, y0, x0 + w, y0 + h)))
-    big = big.astype(np.float32)
-    if layer is not None:
-        lay = np.array(layer)
-        if lay[:, :, 3].any():
-            L = np.repeat(np.repeat(lay, SCALE, 0), SCALE, 1).astype(np.float32)
-            al = L[:, :, 3:4] / 255.0
-            big = big * (1 - al) + L[:, :, :3] * al
-    ten = float(fxd.get('tension', 0.0))
-    if ten > 0.05:
-        s = int(round(2 + 6 * ten))
-        m = CAM * min(1.0, ten * 1.5)
-        r = np.roll(big[:, :, 0], s, axis=1); b = np.roll(big[:, :, 2], -s, axis=1)
-        big[:, :, 0] = big[:, :, 0] * (1 - m) + r * m
-        big[:, :, 2] = big[:, :, 2] * (1 - m) + b * m
-    vig = fxd.get('vignette', 0.35) + 0.15 * ten
-    big = big * (1 - vig * VIGM) * SCAN
-    return big * 0.93 + 9          # no pure black, no pure white
+    """Sortie d'une scène (image, caméra, calque, effets) -> image de la vidéo (voir hd.py)."""
+    return hd.compose(out)
 
 
 TCOL = {'door': (255, 228, 170), 'black': (10, 8, 14), 'flash': (240, 238, 232)}

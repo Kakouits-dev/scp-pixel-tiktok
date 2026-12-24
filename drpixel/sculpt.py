@@ -209,7 +209,7 @@ def liserer(rgb, g, N, creux, contre, plein):
     for (dr, coul, kk) in contre:
         D = np.array(dr, F); D /= np.linalg.norm(D)
         rs = np.ones(n, F); rs[g['I']] = eclairer(g, tuple(dr))
-        rv = np.clip((N * D[:, None]).sum(0), 0, 1) * (1 - np.clip(N[2], 0, 1)) ** .8 * (.3 + .7 * creux) * rs
+        rv = np.clip((N * D[:, None]).sum(0), 0, 1) * (1 - np.clip(N[2], 0, 1)) ** 1.5 * (.3 + .7 * creux) * rs * 1.12
         for seuil, k in ((.30, .50 * kk), (.46, .95 * kk)):
             s = (rv > seuil) & plein
             rgb[s] = rgb[s] * (1 - k) + np.array(coul, F) * k
