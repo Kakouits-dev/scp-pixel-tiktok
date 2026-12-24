@@ -10,10 +10,10 @@ avec 6 images `apercu_*.jpg` :
 **Deux modèles, à lire tous les deux :**
 - `drpixel/episodes/ep020.py` (SCP-1048) : la **structure** (scènes, plans minutés, humour, bruitages).
 - `drpixel/episodes/ep027.py` (SCP-166) : le **niveau visuel à atteindre** depuis le 24/12/2026 (décors en matières éclairées, gros plans
-  joués, personnages sculptés, plans calés sur les mots). C'est lui qu'il faut égaler à chaque épisode, avec des décors et des idées nouvelles.
+  joués en pixel art à plat, plans calés sur les mots). C'est lui qu'il faut égaler à chaque épisode, avec des décors et des idées nouvelles.
 
 Outils communs : `fx.py` (scène, textes, effets, gros plans, sons), `decor.py` (matières, sols, lumière, brume), `face.py` + `mains.py`
-(visages et gestes), `sculpt.py` (volumes en pixel art, pour le SCP), `chars.py` (le docteur en pied, les agents), `lib.py` (dessin de base),
+(visages et gestes, dessinés à plat), `sculpt.py` (volumes en pixel art, pour un objet ou une statue), `chars.py` (le docteur en pied, les agents), `lib.py` (dessin de base),
 `hd.py` (rendu final : ne pas y toucher). Les anciens épisodes (ep003 à ep019, sans `FORMAT`) ne sont plus des modèles.
 
 ## 1. Ce qu'un épisode doit définir
@@ -58,6 +58,11 @@ Son apparence (refaite le 24/12/2026 à la demande du propriétaire) est défini
 Ne la modifie pas et ne le redessine jamais dans un épisode : utilise uniquement les fonctions ci-dessous (quand une consigne parle de
 « portrait() » pour un plan rapproché, c'est `fx.closeup` ou `fx.reaction`).
 
+**Aucun visage en 3D, jamais** (demande du propriétaire, 24/12/2026 : « garder l'univers pixel »). Tous les visages sont dessinés À PLAT, en
+gros pixels, avec un contour foncé et 3 ou 4 tons francs par matière : pas de volume, pas de dégradé, pas de peau lissée ou tramée. Cela vaut pour
+le docteur, pour les autres personnages et pour un SCP qui a un visage : utiliser les outils ci-dessous ou dessiner pixel par pixel dans le
+même style, mais ne pas passer par `sculpt.py` pour une tête.
+
 **En pied : `fx.doctor(...)`** (pas sonores et respiration automatiques). Poses : `front`/`back` = `down`,
 `steth`, `point`, `clip`, `coffee`, `wave`, `thumb`, `stretch`, `cast` ; `phase` (marche : `phase = x / 26` pour
 que les pieds ne glissent pas), `prop` = `bag`, `steth`, `pen`, `clip`, `coffee` ; `mouth` = `neutral`, `smile`,
@@ -80,8 +85,8 @@ son visage, respiration, clignements, regard, tremblements, sueur. Exemples dans
 - `look=(x, y)` dirige son regard ; `reflect=image` fait apparaître le SCP **dans ses lunettes** (très fort, à garder pour
   un moment clé) ; `glint=0..1` fait passer un éclat sur ses verres ; `bubble='!'` ou `'?'`.
 - Prévois 2 à 4 passages de ce genre par épisode, 1 à 3 s chacun, avec un changement d'expression dans chacun.
-- Fais évoluer `yaw`, `pitch`, `k` **par paliers** (`round(k * 4) / 4`) : c'est plus rétro, et chaque nouvelle pose coûte
-  environ une seconde de calcul. Pour la caméra, centre le zoom sur le visage : `(zoom, 92, 160)`.
+- Fais évoluer `yaw`, `pitch`, `k` **par paliers** (`round(k * 4) / 4`) : c'est plus rétro, comme un dessin animé image par image, et les
+  contours ne tremblent pas. Pour la caméra, centre le zoom sur le visage : `(zoom, 92, 160)`.
 
 **Une réaction jouée : `img, cam = fx.reaction(decor, tt, 'calme', 'peur', t0=.4, light='froid', look=(.18, 0))`** : les yeux partent, il
 cligne, la tête suit, puis l'expression tombe avec un petit sursaut. À préférer dès qu'il découvre quelque chose.
@@ -96,7 +101,7 @@ quand il partage l'écran avec autre chose.
   `fx.closeup(..., **ELLE)`, `fx.reaction(..., **ELLE)` ou `fx.epaule(..., **ELLE)`. Coiffures `court`, `long`, `chauve` ; tenues `pull`, `chale`,
   `costume`, `blouse` ; `chapeau=True` (visage dans l'ombre), `lunettes`, `barbe`, `rides`, `peau`, `iris`. Garder les mêmes réglages dans tout l'épisode ;
 - agents de la Fondation : `chars.agent(...)` en pied, `face.visage(perso=face.AGENT, ...)` de près ;
-- créature, statue, objet : `sculpt.sculpture(...)` transforme des volumes simples en pixel art éclairé (voir la statue de `ep026.py`) ;
+- statue, objet, créature sans visage humain : `sculpt.sculpture(...)` transforme des volumes simples en pixel art éclairé (voir la statue de `ep026.py`) ;
 - petites silhouettes au loin : formes + `outline()`, avec micro-animations, et `fx.rim_light(sprite, couleur, côté)` pour les accrocher à la lumière.
 `img.yeux` (après `fx.closeup`) donne la position des yeux dans l'image : pratique pour y poser une lueur avec `glow`.
 
@@ -160,10 +165,14 @@ Pendant l'écriture, regarder chaque scène en quelques secondes, avec le vrai r
 cd drpixel && python3 planche.py episodes/epNNN.py 3                # toute la scène 3 (une image toutes les 0,8 s) -> /tmp/planche_3.png
 python3 planche.py episodes/epNNN.py 3 4.2 --grand                   # une image en 1080x1920
 ```
-Puis l'essai complet, sans voix (5 à 7 minutes, une scène par coeur : le lancer en arrière-plan ou avec un délai de 10 minutes) :
+Puis l'essai complet, sans voix (4 à 6 minutes, une scène par coeur : le lancer en arrière-plan ou avec un délai de 10 minutes) :
 ```
 DRY_RUN=1 python3 build.py episodes/epNNN.py /tmp/essai
 ```
 Regarder `/tmp/essai/apercu_*.jpg` et une planche extraite avec ffmpeg. `timing.json` donne la durée des scènes et le nombre de bruitages
 (au moins 100). À contrôler à chaque fois : aucun visage ni texte coupé par le cadre, aucune zone brûlée ou illisible, un gros plan joué dans
 presque chaque scène, et les plans qui changent bien sur les mots prévus (dans l'essai, les instants sont estimés).
+
+**Retoucher l'image d'un épisode déjà publié sans changer sa voix** (quand le propriétaire demande une correction visuelle) : télécharger le
+`plan.json` de la release d'origine dans `episodes/epNNN.plan.json`, mettre `META["reprise"] = "dp-NNN"` (l'étiquette de cette version) et
+augmenter `META["rev"]`. Le rendu garde alors exactement la même bande-son et le même minutage ; ne déplacer ni les plans ni les bruitages.

@@ -1,7 +1,9 @@
 """Dr Pixel - Épisode 27 : « La fille de la Déesse » (SCP-166). FORMAT v3 « horreur rétro ».
 Version actuelle de l'article (réécriture) : aucun contenu sexuel. Le personnage est dessiné en longue robe et châle,
 la mort de la mère reste hors champ (éclair blanc, pétales).
-Révision 2 (24/12/2026) : nouveau rendu (hd.py, decor.py), gros plans sculptés avec gestes, décors en matières éclairées.
+Révision 2 (24/12/2026) : nouveau rendu (hd.py, decor.py), gros plans joués avec gestes, décors en matières éclairées.
+Révision 3 (24/12/2026) : tous les visages redessinés à plat en pixel art (plus aucun visage en 3D) ; mise en scène et bande-son
+strictement identiques à la révision 2 (voir META['reprise'] et ep027.plan.json).
 SCP-166 by Ross Fisher-Davis, rewritten by DrClef and Cerastes, SCP Wiki, CC BY-SA 3.0."""
 import math
 from functools import lru_cache
@@ -38,12 +40,12 @@ STAR = (190, 240, 255)
 COLD = (214, 238, 255)
 INK = (18, 16, 28)
 
-# personnages sculptés pour les gros plans
+# personnages des gros plans (dessinés à plat par face.py)
 ELLE = dict(face.personne(coiffure='long', cheveux=(122, 64, 46), iris=(84, 150, 116), jeune=1.0, yeux=1.14, nez=.50, tenue='chale',
                           tissu=(88, 126, 102), chemise=(230, 220, 194), bois=True), carrure=.74)
 PERE = face.personne(coiffure='court', cheveux=(70, 60, 58), tenue='costume', tissu=(44, 42, 56), chemise=(200, 198, 204), chapeau=True,
                      barbe=1.0, rides=.9, nez=.92)
-DEESSE = dict(face.personne(coiffure='long', cheveux=(40, 46, 96), peau=(70, 78, 132), iris=(200, 244, 255), jeune=.7, yeux=1.12, nez=.55,
+DEESSE = dict(face.personne(coiffure='long', cheveux=(22, 26, 68), peau=(84, 94, 152), iris=(200, 244, 255), jeune=.7, yeux=1.12, nez=.55,
                             tenue='chale', tissu=(34, 38, 78), chemise=(48, 54, 104), bois=True), carrure=.80)
 
 
@@ -253,7 +255,7 @@ def girl(t=0.0, pose='rosary', blink=None, look=0, flip=False, walk=None):
 
 @lru_cache(None)
 def en_pied(qui, sc, haut, dos=False, robe=(18, 20, 40), bord=(240, 232, 208), etoiles=True):
-    """Silhouette sculptée jusqu'aux pieds (robe ou manteau évasé), en contre-jour. Toile (haut x .9, haut), pieds en bas."""
+    """Silhouette jusqu'aux pieds (robe ou manteau évasé), en contre-jour. Toile (haut x .9, haut), pieds en bas."""
     w = int(haut * .95)
     cy = int(2.75 * sc)
     p = {'deesse': DEESSE, 'elle': ELLE}[qui]
@@ -1467,7 +1469,8 @@ META = {
     "title": "Dr Pixel - Épisode 27 : La fille de la Déesse (SCP-166)",
     "file": "DrPixel-EP027-SCP-166.mp4",
     "voice": "Charon",
-    "rev": 2,
+    "rev": 3,
+    "reprise": "dp-027-r2",           # même voix, mêmes bruitages, même musique : seule l'image est refaite
     "tiktok_title": "Dr Pixel et la fille de la Déesse, SCP-166",
     "caption": ("Elle peut ramener l'humanité à l'âge de pierre... et son père lui cache un terrible secret 🦌 "
                 "Tu lui pardonnerais, toi ? "

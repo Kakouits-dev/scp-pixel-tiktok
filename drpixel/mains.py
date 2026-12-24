@@ -1,149 +1,154 @@
-"""Les bras et les mains du docteur dans les gros plans : une main articulée sculptée comme le visage (voir sculpt.py) et
-les gestes tout prêts. Un épisode ne l'appelle pas : il écrit fx.closeup(..., geste='lunettes', gk=0..1).
+"""Les mains dans les gros plans, dessinées à plat comme le visage (voir face.py) : une paume, quatre doigts, un pouce, une manche.
+Un épisode ne l'appelle pas : il écrit fx.closeup(..., geste='lunettes', gk=0..1).
 
-Unité : une demi-largeur de tête. Repère d'une main : poignet à l'origine, doigts vers +y, pouce vers +x, dos vers +z."""
+Les points d'un geste sont donnés autour d'une ancre (le verre, la bouche, le menton...), en demi-largeurs de tête, x vers la droite
+et y vers le HAUT, pour un personnage tourné vers la droite. Un doigt = (points de la base au bout, rayons, ongle visible ?)."""
 import math
 import numpy as np
-from sculpt import F, fondre as _min, boule as _boule, oeuf as _oeuf, tige as _tige, bloc
 
-# doigts : index, majeur, annulaire, auriculaire
-_BASE = ((.250, .80), (.083, .84), (-.083, .81), (-.245, .72))
-_RAY = (.106, .110, .104, .092)
-_LONG = ((.35, .24, .19), (.39, .27, .20), (.36, .25, .19), (.27, .19, .16))
-
-# une pose = 4 doigts (flexion des 3 phalanges, en radians), écart, et les deux directions du pouce
-_plie, _droit = (1.42, 1.55, .85), (.05, .08, .06)
-POSES = {
-    'poing':  dict(doigts=(_plie,) * 4, ecart=0.0, pouce=((.10, .62, -.78), (-.62, .42, -.66))),
-    'index':  dict(doigts=(_droit, _plie, _plie, _plie), ecart=0.0, pouce=((.12, .66, -.74), (-.60, .50, -.62))),
-    'plate':  dict(doigts=((.10, .14, .10), (.06, .12, .08), (.10, .14, .10), (.16, .20, .12)), ecart=.07, pouce=((.72, .66, -.20), (.40, .90, -.16))),
-    'souple': dict(doigts=((.30, .42, .30), (.36, .48, .32), (.44, .52, .34), (.54, .56, .36)), ecart=.03, pouce=((.60, .74, -.30), (.24, .93, -.28))),
-    'prise':  dict(doigts=((1.02, 1.12, .72), (1.06, 1.14, .74), (1.10, 1.14, .74), (1.14, 1.10, .72)), ecart=.0, pouce=((.42, .62, -.66), (-.08, .58, -.80))),
-    'pince':  dict(doigts=((.62, .74, .30), (.86, .95, .45), (1.05, 1.10, .60), (1.16, 1.15, .65)), ecart=.0, pouce=((.34, .74, -.58), (.02, .88, -.47))),
-}
-
-
-def _unit(v):
-    v = np.array(v, F)
-    return v / np.linalg.norm(v)
-
-
-def repere(doigts, dos):
-    """Matrice d'une main : direction des doigts et direction (approchée) du dos de la main."""
-    y = _unit(doigts)
-    z = np.array(dos, F); z = _unit(z - y * float(z @ y))
-    x = np.cross(y, z)
-    return np.stack([x, y, z], 1).astype(F)
-
-
-def main(p, M, W, cote, pose):
-    """[(distance, 'peau' ou 'ongle')] pour les points p (3, n) ; cote = 1 ou -1 (main gauche ou droite, pouce de l'autre côté)."""
-    q = M.T @ (p - W[:, None])
-    x, y, z = q[0] * cote, q[1], q[2]
-    paume = bloc(x, y, z, (0, .42, .01), (.325, .40, .135), .125)
-    paume = _min(paume, _tige(x, y, z, (0, 0, 0), (0, .14, 0), .19, .215), .16)
-    paume = _min(paume, _oeuf(x, y, z, (.19, .24, -.10), (.19, .30, .15)), .10)
-    doigts, ongles = None, None
-    for i in range(4):
-        (bx, by), r, (l1, l2, l3) = _BASE[i], _RAY[i], _LONG[i]
-        a1, a2, a3 = pose['doigts'][i]
-        e = pose['ecart'] * (1.5 - i)
-        p0 = np.array([bx, by, .0], F)
-        d1 = _unit((math.sin(e), math.cos(a1) * math.cos(e), -math.sin(a1)))
-        p1 = p0 + l1 * d1
-        d2 = _unit((math.sin(e) * .8, math.cos(a1 + a2), -math.sin(a1 + a2)))
-        p2 = p1 + l2 * d2
-        d3 = _unit((math.sin(e) * .6, math.cos(a1 + a2 + a3), -math.sin(a1 + a2 + a3)))
-        p3 = p2 + l3 * d3
-        f = np.minimum(_tige(x, y, z, p0 - d1 * .12, p1, r * 1.04, r), np.minimum(_tige(x, y, z, p1, p2, r, r * .95), _tige(x, y, z, p2, p3, r * .95, r * .82)))
-        f = _min(f, _boule(x, y, z, p1, r * 1.04), .02)
-        doigts = f if doigts is None else np.minimum(doigts, f)
-        dos = _unit(np.cross(d3, (1, 0, 0)) * -1)
-        if dos[2] < 0 and a1 + a2 + a3 < 1.2:
-            dos = -dos
-        dos = np.array([0, math.sin(a1 + a2 + a3), math.cos(a1 + a2 + a3)], F)
-        o = _oeuf(x, y, z, p3 - d3 * .02 + dos * r * .60, (r * .62, r * .62, r * .62))
-        ongles = o if ongles is None else np.minimum(ongles, o)
-    t1, t2 = (_unit(v) for v in pose['pouce'])
-    b0 = np.array([.20, .16, -.06], F); b1 = b0 + .36 * t1; b2 = b1 + .27 * t2
-    pouce = np.minimum(_tige(x, y, z, b0, b1, .135, .116), _tige(x, y, z, b1, b2, .116, .096))
-    chair = np.minimum(_min(paume, doigts, .045), _min(paume, pouce, .07))
-    # plis des phalanges sur le dos des doigts
-    return [(chair, 'peau'), (ongles, 'ongle')]
-
-
-# ============================================================ gestes
-# W : poignet à l'arrivée ; doigts, dos : orientation de la main ; E : coude (repère du buste).
-# tete=True : la main touche le visage, donc elle le suit quand il tourne. Tout est décrit pour la main de droite (à l'image).
+GLISSE = .15                                       # de combien les lunettes descendent sur son nez avant le geste
 GESTES = {
     # il remonte ses lunettes du bout de l'index (elles glissent d'abord : gk 0..0.6 = la main arrive, 0.6..1 = elle pousse)
-    'lunettes': dict(pose='index', tete=True, W=(.80, -1.60, 1.16), doigts=(-.18, .97, .04), dos=(.30, .06, .95), E=(1.80, -3.95, .45), proche=True),
+    'lunettes': dict(ancre='verre', proche=True, poignet=(.08, -1.98), coude=(-1.10, -3.90),
+                     paume=[(-.17, -.78), (.10, -.86), (.42, -.90), (.66, -1.04), (.72, -1.30), (.62, -1.62), (.46, -1.88), (.36, -2.16), (-.20, -2.16), (-.32, -1.84), (-.38, -1.46), (-.32, -1.04)],
+                     doigts=[([(.05, -1.00), (.03, -.50), (.0, -.06)], [.135, .118, .095], True), ([(.31, -.92), (.35, -1.08), (.31, -1.30)], [.120, .118, .105], False),
+                             ([(.51, -1.00), (.53, -1.16), (.47, -1.36)], [.112, .110, .098], False), ([(.65, -1.14), (.65, -1.28), (.59, -1.46)], [.095, .092, .082], False)],
+                     pouce=([(-.18, -1.62), (-.42, -1.34), (-.60, -1.02)], [.140, .120, .090], False)),
     # la main devant la bouche
-    'bouche':   dict(pose='plate', tete=True, W=(1.10, -1.52, 1.02), doigts=(-.88, .46, .16), dos=(.40, .10, .91), E=(1.85, -3.55, .80)),
+    'bouche': dict(ancre='bouche', poignet=(1.16, -.80), coude=(1.66, -3.20),
+                   paume=[(.46, .20), (.76, .24), (1.08, .08), (1.30, -.22), (1.42, -.58), (1.44, -.98), (1.00, -1.04), (.80, -.78), (.52, -.50)],
+                   doigts=[([(.60, -.40), (.28, -.42), (-.08, -.46)], [.095, .092, .076], True), ([(.66, -.23), (.28, -.22), (-.24, -.27)], [.108, .102, .084], True),
+                           ([(.68, -.05), (.30, -.02), (-.30, -.06)], [.110, .106, .088], True), ([(.66, .12), (.30, .17), (-.20, .13)], [.106, .100, .084], True)],
+                   pouce=([(1.04, .02), (.90, .30), (.70, .50)], [.125, .115, .090], True)),
     # il réfléchit, le menton entre le pouce et l'index
-    'menton':   dict(pose='pince', tete=True, W=(.62, -2.30, 1.02), doigts=(-.34, .92, .18), dos=(.52, .05, .85), E=(1.65, -3.95, .85)),
+    'menton': dict(ancre='menton', poignet=(.66, -1.00), coude=(1.30, -3.20),
+                   paume=[(.02, .02), (.32, .06), (.62, -.04), (.84, -.26), (.94, -.58), (.92, -.98), (.86, -1.26), (.42, -1.22), (.30, -.96), (.04, -.66), (-.08, -.30)],
+                   doigts=[([(.74, -.66), (.48, -.62), (.26, -.66)], [.090, .090, .078], False), ([(.80, -.46), (.48, -.40), (.18, -.45)], [.104, .102, .088], False),
+                           ([(.78, -.25), (.44, -.17), (.10, -.21)], [.110, .108, .092], False), ([(.66, -.06), (.34, .05), (.00, .02)], [.108, .104, .086], False)],
+                   pouce=([(.16, -.78), (-.06, -.42), (-.13, -.02)], [.120, .112, .088], True)),
     # attention ! l'index levé
-    'doigt':    dict(pose='index', tete=False, W=(1.30, -2.36, 1.20), doigts=(.06, .99, .06), dos=(.55, .0, -.83), E=(1.75, -3.95, .45)),
+    'doigt': dict(ancre='buste', poignet=(1.72, -2.46), coude=(1.92, -4.60),
+                  paume=[(1.42, -1.56), (1.72, -1.50), (2.02, -1.56), (2.18, -1.80), (2.14, -2.16), (2.00, -2.44), (2.00, -2.70), (1.46, -2.70), (1.44, -2.42), (1.34, -2.12), (1.32, -1.78)],
+                  doigts=[([(1.52, -1.74), (1.55, -1.20), (1.58, -.84)], [.128, .116, .096], False), ([(1.77, -1.60), (1.79, -1.78), (1.77, -1.98)], [.112, .112, .098], False),
+                          ([(1.94, -1.64), (1.96, -1.80), (1.93, -2.00)], [.106, .104, .092], False), ([(2.08, -1.76), (2.09, -1.88), (2.06, -2.04)], [.090, .088, .078], False)],
+                  pouce=([(1.42, -2.28), (1.58, -2.12), (1.86, -2.12)], [.125, .115, .090], True)),
     # lampe torche à hauteur d'épaule, braquée devant lui
-    'torche':   dict(pose='prise', tete=False, W=(.34, -2.30, 1.42), doigts=(-.10, .96, .16), dos=(-.44, -.14, .88), E=(1.50, -3.95, .70), objet='torche'),
+    'torche': dict(ancre='buste', poignet=(1.34, -2.62), coude=(1.72, -4.60), objet='torche',
+                   paume=[(.86, -1.98), (1.24, -1.92), (1.66, -1.98), (1.74, -2.30), (1.62, -2.60), (1.60, -2.86), (1.06, -2.86), (1.04, -2.60), (.88, -2.34)],
+                   doigts=[([(1.58, -1.70), (1.60, -1.90), (1.55, -2.16)], [.095, .095, .082], False), ([(1.38, -1.64), (1.40, -1.88), (1.36, -2.18)], [.106, .106, .092], False),
+                           ([(1.17, -1.62), (1.18, -1.88), (1.15, -2.20)], [.110, .110, .094], False), ([(.96, -1.66), (.96, -1.90), (.94, -2.18)], [.106, .104, .090], False)], pouce=None),
     # il lit une fiche tenue devant lui
-    'fiche':    dict(pose='prise', tete=False, W=(1.52, -3.62, 1.10), doigts=(-.62, .70, .36), dos=(.62, -.05, .78), E=(2.05, -4.7, .35), objet='fiche'),
+    'fiche': dict(ancre='buste', poignet=(2.42, -4.05), coude=(2.70, -5.20), objet='fiche',
+                  paume=[(2.02, -3.42), (2.34, -3.36), (2.70, -3.60), (2.86, -4.0), (2.74, -4.40), (2.20, -4.40), (2.02, -4.0)],
+                  doigts=[([(2.46, -3.92), (2.12, -3.86), (1.86, -3.90)], [.115, .108, .090], False)],
+                  pouce=([(2.50, -3.66), (2.10, -3.56), (1.72, -3.62)], [.140, .125, .098], True)),
     # il s'essuie le front du dos de la main
-    'front':    dict(pose='souple', tete=True, W=(1.46, .02, .74), doigts=(-.90, .40, .16), dos=(.30, .24, .92), E=(2.20, -2.55, .55), proche=True),
+    'front': dict(ancre='front', proche=True, poignet=(-1.34, -.18), coude=(-1.95, -2.70),
+                  paume=[(-.50, .34), (-.86, .36), (-1.22, .20), (-1.46, -.06), (-1.62, -.40), (-1.22, -.62), (-.94, -.42), (-.60, -.36)],
+                  doigts=[([(-.60, -.24), (-.28, -.26), (.04, -.34)], [.090, .088, .074], False), ([(-.66, -.09), (-.26, -.08), (.16, -.17)], [.106, .102, .086], False),
+                          ([(-.66, .09), (-.26, .11), (.22, .02)], [.110, .106, .088], False), ([(-.62, .25), (-.24, .29), (.16, .20)], [.104, .100, .084], False)],
+                  pouce=([(-1.08, -.34), (-.86, -.56), (-.60, -.62)], [.115, .105, .084], False)),
 }
-GLISSE = .15                                       # de combien les lunettes descendent sur son nez avant le geste
 
 
-def placer(nom, k, cote, R, T, cou, ouvre=None):
-    """Position du bras pour le geste `nom` à la progression k (0 = hors champ, 1 = en place)."""
-    g = GESTES[nom]
-    m = np.array([cote, 1, 1], F)
-    W, E = np.array(g['W'], F) * m, np.array(g['E'], F) * m
-    M = repere(np.array(g['doigts'], F) * m, np.array(g['dos'], F) * m)
+def ancre(D, nom):
+    """Le point du dessin que la main vient toucher."""
+    P, q = D.P, D.q
+    ou = GESTES[nom]['ancre']
+    if ou == 'verre' and D.verre:
+        _, cx, cy, hw, hh = D.verre[-1]
+        return cx - hw + .08, cy - .10
+    if ou in ('verre', 'front'):
+        return P.t([(-.44, .66 if ou == 'front' else 0)], [(.30, .68 if ou == 'front' else 0)], .9)[0][:2]
+    if ou == 'bouche':
+        return D.c_bouche
+    if ou == 'menton':
+        y = -1.33 + .17 * q['fin']
+        return P.t([(-.02, y)], [(.44, y)], .4)[0][:2]
+    return .06 * P.ub, 0.0
+
+
+def dessiner(D, nom, k, c, M):
+    """Pose la main (et ce qu'elle tient) sur le dessin D. k = 0..1, c = -1 si elle vient de l'autre côté ; M = matières."""
+    g, T = GESTES[nom], D.T
     kk = min(1.0, k / .6) if nom == 'lunettes' else k
-    if nom == 'lunettes':                          # il pousse les derniers millimètres
-        W = W - np.array([0, GLISSE * (1 - max(0.0, (k - .6) / .4)), 0], F)
-    W = W + np.array([.45 * cote, -2.9, -.15], F) * (1 - kk) ** 1.5
-    if g['tete']:
-        W, M = R @ (W - cou) + cou, R @ M
-    else:
-        W, M = T @ W, T @ M
-    return dict(W=W, M=M.astype(F), E=T @ E, S=T @ np.array([1.52 * cote, -2.42, -.40], F), pose=POSES[g['pose']], objet=g.get('objet'), cote=cote, T=T, k=kk)
+    r = (1 - kk) ** 1.5
+    cote = (-1 if g.get('proche') else 1) * c
+    ax, ay = ancre(D, nom)
+    ax, ay = ax + .45 * cote * r, ay - 2.9 * r
+    A = lambda pts: [(ax + p[0] * c, ay + p[1]) for p in pts]
+    if g.get('objet') == 'torche':
+        _torche(D, A, M)
+    if g.get('objet') == 'fiche':
+        _fiche(D, A, M)
+    paume = T.forme(A(g['paume']))
+    dg = [(T.ruban(A(p), ra), A(p), ra, on) for p, ra, on in g['doigts']]
+    if g['pouce']:
+        p, ra, on = g['pouce']
+        dg.append((T.ruban(A(p), ra), A(p), ra, on))
+    tout = paume.copy()
+    for m, *_ in dg:
+        tout |= m
+    T.portee(tout, -.10 * np.sign(D.L[0]) if abs(D.L[0]) > .05 else 0, -.12, T.M > 0)
+    T.poser(tout, M['main'])
+    T.ombre(paume, .16)
+    # manche, avec son revers au poignet
+    W, E = A([g['poignet'], g['coude']])
+    n = math.hypot(E[0] - W[0], E[1] - W[1]); dx, dy = (E[0] - W[0]) / n, (E[1] - W[1]) / n
+    pt = lambda t, l: (W[0] + dx * t - dy * l, W[1] + dy * t + dx * l)
+    ma = T.poser(T.forme([pt(.10, -.36) + (1,), pt(.10, .36) + (1,), pt(.60, .40), pt(n, .54) + (1,), pt(n, -.54) + (1,), pt(.60, -.40)]), M['manche'])
+    T.ombre(ma, .20)
+    for t in (.70, 1.15, 1.70):
+        T.ton(T.ruban([pt(t, -.36), pt(t + .12, -.05), pt(t + .02, .20)], [.0, .036, .0]), 'O', ma)
+    re = T.poser(T.forme([pt(.06, -.40) + (1,), pt(.02, 0), pt(.06, .40) + (1,), pt(.36, .41) + (1,), pt(.32, 0), pt(.36, -.41) + (1,)]), M['manche'], 'B', 'D')
+    T.ombre(re, .12)
+    # les doigts, l'un sur l'autre
+    for i, (m, p, ra, on) in enumerate(dg):
+        b = (_gonfle(m) & ~m) & tout & (T.M == M['main'])
+        T.V[b] = np.minimum(T.V[b], T.nv['D'])
+        T.M[m] = M['main']; T.V[m] = T.nv['B']
+        T.ombre(m, .075)
+        (x0, y0), (x1, y1) = p[-2][:2], p[-1][:2]
+        d = math.hypot(x1 - x0, y1 - y0) or 1
+        ux, uy = (x1 - x0) / d, (y1 - y0) / d
+        if on:                                     # ongle
+            z = T.ovale(x1 - ux * .01, y1 - uy * .01, ra[-1] * .80, ra[-1] * .56, math.atan2(uy, ux)) & m
+            T.M[z] = M['ongle']; T.V[z] = T.nv['L']
+        else:                                      # pli de la phalange
+            z = T.ovale((p[0][0] + p[1][0]) / 2 + .02, (p[0][1] + p[1][1]) / 2 + .03, ra[0] * .42, ra[0] * .34) & m
+            T.ton(z, 'L', T.V >= T.nv['B'])
+    D.devant_verre |= tout | ma | re
+    return tout
 
 
-def bras(p, b):
-    """[(distance, matière)] : main, manche de blouse et objet tenu."""
-    x, y, z = p
-    W, E, S = b['W'], b['E'], b['S']
-    out = main(p, b['M'], W, b['cote'], b['pose'])
-    ax = E - W; n = float(np.linalg.norm(ax)); ax = ax / n
-    le = (p - W[:, None]); h = (le * ax[:, None]).sum(0)                              # distance le long de l'avant-bras
-    pli = .022 * np.sin(h * 11 + 1.2 * np.sin(h * 5)) * np.clip((h - .55) / .5, 0, 1)
-    out[0] = (_min(out[0][0], _tige(x, y, z, W, W + ax * .40, .19, .18), .10), 'peau')
-    m = _tige(x, y, z, W + ax * .10, E, .335, .47) + pli
-    m = np.maximum(m, .20 - h)                                                        # poignet de la manche coupé net
-    m = np.minimum(m, np.maximum(_tige(x, y, z, W + ax * .20, W + ax * .42, .365), np.abs(h - .33) - .13))
-    m = _min(m, _tige(x, y, z, E, S, .47, .46), .16)
-    out.append((m, 'manche'))
-    if b['objet'] == 'torche':
-        q = b['M'].T @ le
-        u, v, w = q[0] * b['cote'], q[1] - .66, q[2] + .27
-        r = np.sqrt(v * v + w * w)
-        corps = np.maximum(r - .150 - .012 * np.sign(np.sin(u * 40)) * (u < .25), np.maximum(-.70 - u, u - .55))
-        tete = np.maximum(r - np.interp(u, (.45, .72, .98), (.150, .265, .285)), np.maximum(.45 - u, u - .98))
-        out.append((np.minimum(corps, tete), 'objet'))
-        out.append((np.maximum(r - .245, np.abs(u - .985) - .02), 'lampe'))
-    elif b['objet'] == 'fiche':
-        c = b['T'] @ np.array([.30 * b['cote'], -3.02, 1.52], F)
-        Rf = b['T'] @ repere((0, .86, .50), (0, -.50, .86))
-        q = Rf.T @ (p - c[:, None])
-        out.append((bloc(q[0], q[1], q[2], (0, 0, 0), (.98, .74, .035), .03), 'planche'))
-        out.append((bloc(q[0], q[1], q[2], (0, .02, -.06), (.88, .70, .03), .01), 'papier'))
-        out.append((bloc(q[0], q[1], q[2], (0, .74, .0), (.30, .09, .09), .04), 'objet'))
-    return out
+def _gonfle(m):
+    o = m.copy()
+    o[1:] |= m[:-1]; o[:-1] |= m[1:]; o[:, 1:] |= m[:, :-1]; o[:, :-1] |= m[:, 1:]
+    return o
 
 
-def lampe(b):
-    """Centre de la lampe torche et direction du faisceau (repère de l'image)."""
-    c = b['cote']
-    return b['W'] + b['M'] @ np.array([1.0 * c, .66, -.27], F), b['M'] @ np.array([c, 0, 0], F)
+def _torche(D, A, M):
+    T = D.T
+    c = T.poser(T.masque(np.array(A([(.46, -1.76), (1.86, -1.76), (1.86, -2.06), (.46, -2.06)]))), M['objet'])
+    T.ton(T.masque(np.array(A([(.46, -1.96), (1.86, -1.96), (1.86, -2.06), (.46, -2.06)]))), 'D', c)
+    for x in (.56, .66, .76):
+        D.trait(A([(x, -1.76), (x, -2.06)]), 'D', c)
+    t = T.poser(T.masque(np.array(A([(1.84, -1.74), (2.12, -1.62), (2.40, -1.60), (2.40, -2.22), (2.12, -2.20), (1.84, -2.08)]))), M['objet'])
+    T.ton(T.masque(np.array(A([(1.84, -1.98), (2.12, -2.04), (2.40, -2.06), (2.40, -2.22), (2.12, -2.20), (1.84, -2.08)]))), 'D', t)
+    x, y = A([(2.40, -1.91)])[0]
+    v = T.poser(T.ovale(x, y, .07, .28), M['lampe'], 'H')
+    D.lampe = (x, y)
+    D.devant_verre |= c | t | v
+
+
+def _fiche(D, A, M):
+    """Un porte-documents vu de dos, sa pince et la feuille qui dépasse."""
+    T = D.T
+    f = T.poser(T.masque(np.array(A([(.16, -2.94), (2.18, -2.64), (2.30, -3.4), (.10, -3.6)]))), M['papier'], 'L')
+    p = T.poser(T.masque(np.array(A([(.08, -3.06), (2.28, -2.74), (2.62, -4.90), (-.34, -4.90)]))), M['planche'])
+    T.ton(T.masque(np.array(A([(.08, -3.06), (2.28, -2.74), (2.29, -2.80), (.07, -3.12)]))), 'L', p)
+    T.ombre(p, .20)
+    k = T.poser(T.masque(np.array(A([(.94, -2.76), (1.62, -2.66), (1.68, -3.02), (.99, -3.12)]))), M['objet'], 'L')
+    T.ton(T.masque(np.array(A([(.98, -3.02), (1.67, -2.92), (1.68, -3.02), (.99, -3.12)]))), 'O', k)
+    T.poser(T.masque(np.array(A([(1.14, -2.62), (1.44, -2.57), (1.46, -2.72), (1.16, -2.76)]))), M['objet'], 'B')
+    D.devant_verre |= p

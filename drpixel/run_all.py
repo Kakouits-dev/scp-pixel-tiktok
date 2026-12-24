@@ -23,7 +23,7 @@ for f in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)
     video = build(f, out)
     if exists:
         subprocess.run(["gh", "release", "delete", tag, "--yes", "--cleanup-tag"], check=True)
-    previews = sorted(glob.glob(os.path.join(out, "apercu_*.jpg")))
+    previews = sorted(glob.glob(os.path.join(out, "apercu_*.jpg"))) + glob.glob(os.path.join(out, "plan.json"))
     subprocess.run(["gh", "release", "create", tag, video, *previews, "--title", ep.META["title"],
                     "--notes-file", os.path.join(out, "caption.txt")], check=True)
     print("publié :", tag)

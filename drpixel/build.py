@@ -2,6 +2,9 @@
 
 Usage : python3 drpixel/build.py drpixel/episodes/ep003.py out/dp-003
 Sans GEMINI_API_KEY (ou avec DRY_RUN=1) : voix remplacée par du silence de durée estimée (test local).
+
+Refaire seulement l'IMAGE d'un épisode déjà publié, sans toucher à sa bande-son : META["reprise"] = "dp-027-r2" (la version dont
+on garde le son) et episodes/ep027.plan.json (son minutage : le plan.json publié avec cette version). Voir refaire_image().
 """
 import os
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")            # chaque scène a son propre processus : pas de fils en trop
@@ -147,6 +150,8 @@ def build(ep_path, outdir):
     ep = load_episode(ep_path)
     os.makedirs(outdir, exist_ok=True)
     tmp = os.path.join(outdir, "tmp"); os.makedirs(tmp, exist_ok=True)
+    if ep.META.get("reprise"):
+        return refaire_image(ep, ep_path, outdir, tmp)
     scenes = [S() for S in ep.SCENES]
     assert len(scenes) == len(ep.NARRATION), "une narration par scène"
     voice, segs, mots = narrate(ep, tmp)
@@ -259,17 +264,14 @@ def rendre_scene(ep_path, i, tmp):
     json.dump(sorted(set(fx.EVENTS), key=str), open(os.path.join(tmp, f"v{i:02d}.json"), "w"))
 
 
-def build_v3(ep, scenes, voice, total, outdir, tmp, voix=()):
-    """Format « horreur rétro » : caméra HD, calque de textes, post-traitement, transitions, bande-son."""
+def filmer(ep, scenes, tmp, voix=()):
+    """Dessine toutes les scènes (une par coeur) et les met bout à bout ; rend le chemin de la vidéo muette."""
     import fx
     fx.reset()
-    surf = ep.SOUND.get("surface", [])
     trans = list(getattr(ep, "TRANSITIONS", []))
     trans += [("cross", 0.6)] * (len(scenes) - 1 - len(trans))
-    starts = list(np.cumsum([0.0] + [s.dur for s in scenes])[:-1])
-
     fx.VOIX[:] = voix
-    json.dump({"durs": [s.dur for s in scenes], "trans": trans, "surf": list(surf), "voix": list(voix)}, open(os.path.join(tmp, "plan.json"), "w"))
+    json.dump({"durs": [s.dur for s in scenes], "trans": trans, "surf": list(ep.SOUND.get("surface", [])), "voix": list(voix)}, open(os.path.join(tmp, "plan.json"), "w"))
     ici = os.path.abspath(__file__)
 
     def lancer(i):
@@ -285,6 +287,31 @@ def build_v3(ep, scenes, voice, total, outdir, tmp, voix=()):
     open(lst, "w").write("".join(f"file 'v{i:02d}.mp4'\n" for i in range(len(scenes))))
     silent = os.path.join(tmp, "video.mp4")
     run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", silent])
+    return silent
+
+
+def finir(ep, scenes, out, total, outdir, tmp, note):
+    """Aperçus, légende, minutage : tout ce qui accompagne la vidéo dans la release."""
+    import fx
+    t0 = 0.0
+    for i, sc in enumerate(scenes):
+        if i < 6:
+            run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t0 + sc.dur * 0.6:.2f}", "-i", out, "-frames:v", "1",
+                 "-vf", "scale=540:960", "-q:v", "3", os.path.join(outdir, f"apercu_{i + 1}.jpg")])
+        t0 += sc.dur
+    open(os.path.join(outdir, "caption.txt"), "w", encoding="utf-8").write(ep.META["caption"])
+    json.dump({"total": total, "scenes": [s.dur for s in scenes], "events": len(fx.EVENTS)},
+              open(os.path.join(outdir, "timing.json"), "w"))
+    os.replace(os.path.join(tmp, "plan.json"), os.path.join(outdir, "plan.json"))         # publié : permet de refaire l'image plus tard
+    print(f"vidéo : {out} ({total:.1f} s, {note})")
+    return out
+
+
+def build_v3(ep, scenes, voice, total, outdir, tmp, voix=()):
+    """Format « horreur rétro » : caméra HD, calque de textes, post-traitement, transitions, bande-son."""
+    import fx
+    starts = list(np.cumsum([0.0] + [s.dur for s in scenes])[:-1])
+    silent = filmer(ep, scenes, tmp, voix)
     # soundtrack: voice (levelled) + music, ambience and effects recorded while drawing
     rms = float(np.sqrt(np.mean(voice ** 2))) if len(voice) else 0.0
     if rms > 1e-5:
@@ -295,22 +322,32 @@ def build_v3(ep, scenes, voice, total, outdir, tmp, voix=()):
         (a, b, c, d) for a, b, c, d in fx.EVENTS)), total)
     mixw = os.path.join(tmp, "mix.wav")
     write_wav(mixw, fx.mix_with_voice(voice, bed, dry))
-    name = ep.META.get("file", "DrPixel.mp4")
-    out = os.path.join(outdir, name)
+    out = os.path.join(outdir, ep.META.get("file", "DrPixel.mp4"))
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-i", mixw, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
          "-af", "loudnorm=I=-15:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest",
          "-movflags", "+faststart", out])
-    t0 = 0.0
-    for i, sc in enumerate(scenes):
-        if i < 6:
-            run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t0 + sc.dur * 0.6:.2f}", "-i", out, "-frames:v", "1",
-                 "-vf", "scale=540:960", "-q:v", "3", os.path.join(outdir, f"apercu_{i + 1}.jpg")])
-        t0 += sc.dur
-    open(os.path.join(outdir, "caption.txt"), "w", encoding="utf-8").write(ep.META["caption"])
-    json.dump({"total": total, "scenes": [s.dur for s in scenes], "events": len(fx.EVENTS)},
-              open(os.path.join(outdir, "timing.json"), "w"))
-    print(f"vidéo : {out} ({total:.1f} s, format v3, {len(fx.EVENTS)} bruitages)")
-    return out
+    return finir(ep, scenes, out, total, outdir, tmp, f"format v3, {len(fx.EVENTS)} bruitages")
+
+
+def refaire_image(ep, ep_path, outdir, tmp):
+    """Redessine un épisode déjà publié en gardant sa bande-son telle quelle (voix, bruitages, musique) et son minutage exact.
+    META["reprise"] = version d'origine ; le plan.json de cette version est rangé à côté de l'épisode (epNNN.plan.json).
+    REPRISE_SON = chemin d'une vidéo locale, pour ne pas télécharger celle d'origine."""
+    plan = json.load(open(os.path.splitext(ep_path)[0] + ".plan.json"))
+    scenes = [S() for S in ep.SCENES]
+    assert len(scenes) == len(plan["durs"]), "le minutage gardé ne correspond pas aux scènes"
+    for s, d in zip(scenes, plan["durs"]):
+        s.dur = d
+    name, total = ep.META.get("file", "DrPixel.mp4"), sum(plan["durs"])
+    son = os.environ.get("REPRISE_SON")
+    if not son:
+        son = os.path.join(tmp, "origine.mp4")
+        depot = os.environ.get("GITHUB_REPOSITORY", "alexandrebeaudin56530-ai/scp-pixel-tiktok")
+        run(["curl", "-sSfL", "--retry", "4", "-o", son, f"https://github.com/{depot}/releases/download/{ep.META['reprise']}/{name}"])
+    silent = filmer(ep, scenes, tmp, plan["voix"])
+    out = os.path.join(outdir, name)
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-i", son, "-map", "0:v", "-map", "1:a", "-c", "copy", "-movflags", "+faststart", out])
+    return finir(ep, scenes, out, total, outdir, tmp, f"image refaite, bande-son de {ep.META['reprise']}")
 
 
 if __name__ == "__main__":
