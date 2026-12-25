@@ -146,7 +146,18 @@ quand il partage l'écran avec autre chose.
 - Textes avec `fx.caption(calque, texte, t_début, t, y=22 ou 286, accent=..., glitch=True pour les alertes rouges)` :
   28 caractères maximum, majuscules accentuées (pas de `Ù`), bip par lettre. Ouverture : `fx.titre(calque, t, N)`
   (le logo animé avec la croix rouge, « ÉPISODE N » compris), pendant l'accroche et sans attendre. Fin : **chute** (une lumière s'éteint, le docteur se retourne…), coupe au noir, puis
-  `fx.typewriter(calque, "À SUIVRE...", t, t)` et le crédit `SCP-XXX : AUTEUR` / `SCP WIKI - CC BY-SA 3.0`.
+  « PROCHAIN PATIENT... » et le crédit `SCP-XXX : AUTEUR` / `SCP WIKI - CC BY-SA 3.0`.
+  Jamais « À SUIVRE... » (demande du propriétaire le 25/12/2026 : il n'y a pas de suite, chaque épisode est un nouveau SCP),
+  même si les épisodes 20 à 28 l'affichent. Le texte est trop large pour une ligne, on le tape sur deux (`t0` = début) :
+  ```python
+  if t < t0 + 1.2:
+      fx.typewriter(calque, "PROCHAIN", t0, t, y=128)
+  else:
+      ligne = fx.text_img("PROCHAIN", (236, 232, 226), shadow=(40, 10, 16), scale=2)
+      fx.paste(calque, ligne, (fx.W - ligne.width) // 2, 128)
+      fx.typewriter(calque, "PATIENT...", t0 + 1.2, t, y=150)
+  ```
+  Compter environ 2,7 s pour la frappe, et laisser le texte complet au moins 1 s à l'écran.
 
 ## 4. Son
 
