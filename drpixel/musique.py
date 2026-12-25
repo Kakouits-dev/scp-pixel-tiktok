@@ -166,7 +166,7 @@ def composer(theme, total, sections, root=0, graine=28):
     return mix * .89 / (np.abs(mix).max() + 1e-9)
 
 
-def sous_la_voix(mixe, voix, musique, ecart=9.):
+def sous_la_voix(mixe, voix, musique, ecart=13.):
     """Ajoute la musique (2, n) au mixage mono : `ecart` dB sous l'ensemble, encore plus bas pendant que le narrateur parle."""
     n = len(mixe)
     voix = np.pad(voix, (0, max(0, n - len(voix))))[:n]

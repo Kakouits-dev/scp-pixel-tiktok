@@ -167,7 +167,7 @@ quand il partage l'écran avec autre chose.
   reveal, static, crt, switch, buzz, breath, key...).
 - Arc musical type : `curious` au début, `silence` net au moment clé, `box` si moment mignon, `hit` sur la
   révélation de la classe, `dark` pour la fin, `cut` à la coupe au noir finale. La voix reste au premier plan
-  (la musique baisse automatiquement sous la voix).
+  (la musique baisse automatiquement sous la voix ; niveau général réduit de 4 dB à la demande du propriétaire le 25/12/2026, `ecart=13` dans `musique.py`).
 - **Musique de fond : obligatoire, accordée au SCP de l'épisode** (demande du propriétaire le 25/12/2026). `musique.py` compose
   un thème original (aucun morceau existant, donc aucun problème de droits) qui suit l'arc de `SOUND["music"]`. À écrire dans l'épisode :
   ```python
