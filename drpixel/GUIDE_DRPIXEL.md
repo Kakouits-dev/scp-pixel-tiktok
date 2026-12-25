@@ -168,6 +168,19 @@ quand il partage l'écran avec autre chose.
 - Arc musical type : `curious` au début, `silence` net au moment clé, `box` si moment mignon, `hit` sur la
   révélation de la classe, `dark` pour la fin, `cut` à la coupe au noir finale. La voix reste au premier plan
   (la musique baisse automatiquement sous la voix).
+- **Musique de fond : obligatoire, accordée au SCP de l'épisode** (demande du propriétaire le 25/12/2026). `musique.py` compose
+  un thème original (aucun morceau existant, donc aucun problème de droits) qui suit l'arc de `SOUND["music"]`. À écrire dans l'épisode :
+  ```python
+  "theme": {"univers": "abysses", "motif": [(0, 74), (1.5, 75), (4, 69), ...], "bpm": 62},   # dans SOUND
+  ```
+  - `univers` (à choisir selon le SCP, et différent de l'épisode précédent si deux conviennent) :
+    `berceuse` (enfants, poupées, maison, corps qui change), `traque` (prédateur, poursuite), `abysses` (eau, profondeur, trou, espace),
+    `machine` (objet, robot, usine, ordinateur), `rituel` (dieu, culte, forêt, légende ancienne), `melancolie` (SCP touchant, triste, amical).
+  - `motif` : la mélodie propre à l'épisode, à inventer à chaque fois (jamais un air connu) : 15 à 30 couples (temps, note) sur 32 temps,
+    notes MIDI de 60 à 86 en ré mineur (ré=62/74, mi=64, fa=65/77, sol=67, la=69/81, si bémol=70, do=72), avec une ou deux notes
+    « fausses » (mi bémol=63/75, la bémol=68/80) pour le malaise. `bpm` : facultatif.
+  - Accords : écrire le motif sur ceux de l'univers (listes `_LAMENT`, `_FIXE`, `_DOUX` de `musique.py`, un accord par mesure de 4 temps).
+  - Contrôle : la musique s'entend pendant toute la vidéo, sauf les `silence` voulus (courts, 6 s au plus) et après `cut`.
 
 ## 5. Vérifier avant de pousser
 

@@ -309,7 +309,7 @@ def finir(ep, scenes, out, total, outdir, tmp, note):
 
 def build_v3(ep, scenes, voice, total, outdir, tmp, voix=()):
     """Format « horreur rétro » : caméra HD, calque de textes, post-traitement, transitions, bande-son."""
-    import fx
+    import fx, musique
     starts = list(np.cumsum([0.0] + [s.dur for s in scenes])[:-1])
     silent = filmer(ep, scenes, tmp, voix)
     # soundtrack: voice (levelled) + music, ambience and effects recorded while drawing
@@ -318,10 +318,15 @@ def build_v3(ep, scenes, voice, total, outdir, tmp, voix=()):
         voice = voice * (0.158 / rms)
     son = dict(ep.SOUND)
     son["music"] = [(s, t if isinstance(t, (int, float)) else fx.quand(*t, scene=s), st) for s, t, st in son.get("music", [])]
+    # musique de fond : un thème accordé au SCP (SOUND["theme"], voir musique.py), qui suit l'arc de SOUND["music"]
+    arc = [(starts[s] + t, st) for s, t, st in son["music"]]
+    graine = int(re.sub(r"\D", "", ep.META.get("file", "28").split("-SCP")[0]) or 28)
+    theme = musique.composer(son.get("theme"), total, arc, int(son.get("root", 0)), graine)
+    son["music"] = [m for m in son["music"] if m[2] == "cut"]             # l'ancienne musique est remplacée, la coupe finale reste
     bed, dry = fx.soundtrack(son, starts, [s.dur for s in scenes], sorted(set(
         (a, b, c, d) for a, b, c, d in fx.EVENTS)), total)
     mixw = os.path.join(tmp, "mix.wav")
-    write_wav(mixw, fx.mix_with_voice(voice, bed, dry))
+    musique.ecrire(mixw, musique.sous_la_voix(fx.mix_with_voice(voice, bed, dry), voice, theme))
     out = os.path.join(outdir, ep.META.get("file", "DrPixel.mp4"))
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", silent, "-i", mixw, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
          "-af", "loudnorm=I=-15:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-shortest",
