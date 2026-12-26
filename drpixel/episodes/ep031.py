@@ -1480,6 +1480,8 @@ META = {
     "title": "Dr Pixel - Épisode 31 : Les douze nuits (SCP-4666)",
     "file": "DrPixel-EP031-SCP-4666.mp4",
     "voice": "Charon",
+    "tts_model": "gemini-3.1-flash-tts-preview",
+    "rev": 2,
     "tiktok_title": "Dr Pixel et l'homme des douze nuits, SCP-4666",
     "caption": ("Du 21 décembre au 2 janvier, il cherche une maison isolée sous la neige... et ses cadeaux, il vaut mieux ne pas les ouvrir ❄️🎁 "
                 "Tu regarderais par la fenêtre cette nuit, toi ? "

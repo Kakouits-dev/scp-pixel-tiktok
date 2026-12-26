@@ -8,13 +8,14 @@ STYLE = ("Lis ce texte en français, comme le narrateur d'une vidéo d'horreur s
          "avec des variations d'intonation qui maintiennent l'attention. Prononce « SCP » en lettres : èss-cé-pé.\n\n")
 
 
-def synth(text, voice, out_wav, style=STYLE, retries=4):
+def synth(text, voice, out_wav, style=STYLE, retries=4, models=None):
+    """models : liste imposée de modèles (sinon MODELS, avec repli sur les suivants)."""
     key = os.environ["GEMINI_API_KEY"]
     body = {"contents": [{"parts": [{"text": style + text}]}],
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
     last = None
-    for model in MODELS:
+    for model in models or MODELS:
         for attempt in range(retries):
             req = urllib.request.Request(
                 f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -22,7 +23,10 @@ def synth(text, voice, out_wav, style=STYLE, retries=4):
             try:
                 with urllib.request.urlopen(req, timeout=300) as r:
                     data = json.load(r)
-                part = data["candidates"][0]["content"]["parts"][0]["inlineData"]
+                cand = (data.get("candidates") or [{}])[0]
+                if not (cand.get("content") or {}).get("parts"):
+                    raise RuntimeError(f"pas d'audio, finishReason={cand.get('finishReason')} {cand.get('finishMessage', '')} {data.get('promptFeedback', '')}")
+                part = cand["content"]["parts"][0]["inlineData"]
                 pcm = base64.b64decode(part["data"])
                 rate = 24000
                 mt = part.get("mimeType", "")

@@ -104,7 +104,20 @@ def narrate(ep, tmp):
         return np.zeros(int(t * SR), np.float32), segs, reperes(texts, segs)
     from gemini_tts import synth
     gw = os.path.join(tmp, "gemini.wav"); nar = os.path.join(tmp, "nar.wav"); n16 = os.path.join(tmp, "nar16.wav")
-    synth(" ".join(texts), ep.META.get("voice", "Charon"), gw, style=ep.META.get("style", STYLE))
+    voix, style, modele = ep.META.get("voice", "Charon"), ep.META.get("style", STYLE), ep.META.get("tts_model")
+    if modele:                                    # modèle vocal imposé : jamais de repli sur une autre voix
+        try:
+            synth(" ".join(texts), voix, gw, style=style, retries=5, models=[modele])
+        except RuntimeError as e:                 # texte entier refusé : deux moitiés, même modèle, même voix
+            print("texte entier impossible, essai en deux parties :", e, flush=True)
+            m, bouts = (len(texts) + 1) // 2, []
+            for i, bloc in enumerate((texts[:m], texts[m:])):
+                w = os.path.join(tmp, f"gemini_{i}.wav"); bouts.append(w)
+                synth(" ".join(bloc), voix, w, style=style, retries=6, models=[modele])
+            run(["ffmpeg", "-y", "-loglevel", "error", "-i", bouts[0], "-i", bouts[1], "-filter_complex",
+                 "[0:a]apad=pad_dur=0.35[a];[a][1:a]concat=n=2:v=0:a=1", gw])
+    else:
+        synth(" ".join(texts), voix, gw, style=style)
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", gw, "-af", VOICE_FX, "-ar", str(SR), "-ac", "1", nar])
     run(["ffmpeg", "-y", "-loglevel", "error", "-i", nar, "-ar", "16000", "-ac", "1", n16])
     from faster_whisper import WhisperModel
