@@ -22,6 +22,7 @@ STYLE = ("Lis ce texte en français, comme le narrateur d'un dessin animé rétr
          "chaleureuse et posée, avec une pointe d'humour et de mystère, proche du micro. Débit fluide et naturel, "
          "phrases enchaînées sans pauses inutiles, intonation vivante qui accompagne l'histoire. "
          "Prononce « SCP » en lettres : èss-cé-pé.\n\n")
+TTS_MODEL = "gemini-3.1-flash-tts-preview"      # voix officielle : imposée, sinon le rendu échoue (demande du propriétaire, 26/12/2026)
 VOICE_FX = "highpass=f=60,acompressor=threshold=-22dB:ratio=2:attack=8:release=120"
 
 
@@ -104,7 +105,7 @@ def narrate(ep, tmp):
         return np.zeros(int(t * SR), np.float32), segs, reperes(texts, segs)
     from gemini_tts import synth
     gw = os.path.join(tmp, "gemini.wav"); nar = os.path.join(tmp, "nar.wav"); n16 = os.path.join(tmp, "nar16.wav")
-    voix, style, modele = ep.META.get("voice", "Charon"), ep.META.get("style", STYLE), ep.META.get("tts_model")
+    voix, style, modele = ep.META.get("voice", "Charon"), ep.META.get("style", STYLE), ep.META.get("tts_model", TTS_MODEL)
     if modele:                                    # modèle vocal imposé : jamais de repli sur une autre voix
         try:
             synth(" ".join(texts), voix, gw, style=style, retries=5, models=[modele])

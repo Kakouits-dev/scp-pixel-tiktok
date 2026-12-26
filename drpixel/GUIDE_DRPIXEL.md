@@ -182,6 +182,14 @@ quand il partage l'écran avec autre chose.
   - Accords : écrire le motif sur ceux de l'univers (listes `_LAMENT`, `_FIXE`, `_DOUX` de `musique.py`, un accord par mesure de 4 temps).
   - Contrôle : la musique s'entend pendant toute la vidéo, sauf les `silence` voulus (courts, 6 s au plus) et après `cut`.
 
+### Le modèle vocal est imposé (demande du propriétaire, 26/12/2026)
+
+La voix du docteur est « Charon » lue par `gemini-3.1-flash-tts-preview` (`TTS_MODEL` dans `build.py`). Les autres
+modèles Gemini ont aussi un « Charon », mais il sonne différemment : il n'y a donc aucun repli. Si le modèle échoue,
+le rendu réessaie, puis tente en deux parties, puis échoue sans rien publier. Dans ce cas, relancer le rendu ; si rien
+n'y fait, prévenir le propriétaire. Ne jamais livrer une vidéo faite avec un autre modèle. Le journal du rendu doit
+contenir « Gemini OK (gemini-3.1-flash-tts-preview, voix Charon) ».
+
 ## 5. Vérifier avant de pousser
 
 Pendant l'écriture, regarder chaque scène en quelques secondes, avec le vrai rendu final :
