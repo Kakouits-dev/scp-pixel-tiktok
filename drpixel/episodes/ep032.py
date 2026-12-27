@@ -1388,7 +1388,7 @@ META = {
     "file": "DrPixel-EP032-SCP-966.mp4",
     "voice": "Charon",
     "tts_model": "gemini-3.1-flash-tts-preview",
-    "rev": 2,
+    "rev": 3,
     "tiktok_title": "Dr Pixel et le voleur de sommeil, SCP-966",
     "caption": ("Ta chambre a l'air vide... sauf en infrarouge. Il ne t'attaque pas, il t'empêche de dormir, pour toujours 👁️🌙 "
                 "Tu dors bien, toi, en ce moment ? "
