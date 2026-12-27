@@ -1229,7 +1229,8 @@ class E5:
 
     def frame(self, t):
         layer = new(W, H); fxd = {'vignette': .42, 'tension': .1}; cam = None
-        a, b, u1, u2, u3, c = minutage(("le docteur entre", -.15, 2.4), ("dans le viseur", -.1, 5.2), ("un. deux", -.05, 6.9), ("deux. trois", -.05, 7.3), ("trois. il", -.05, 7.7), ("il en manque", -.05, 8.4), mini=.42)
+        a, b, u1, c = minutage(("le docteur entre", -.15, 2.4), ("dans le viseur", -.1, 5.2), ("un. deux", -.05, 6.9), ("il en manque", -.05, 8.4), mini=1.26)
+        u2, u3 = u1 + (c - u1) / 3, u1 + (c - u1) * 2 / 3             # « deux » et « trois » sont mal repérés dans la voix (reconnus en chiffres) : on répartit le compte
         if t < a:                                                     # le plomb tient bon
             img = onde_plomb(t, t); [once(('o', i), 'boop', t=.2 + i * .37) for i in range(int(a / .37))]; [once(('o2', i), 'clank', t=.38 + i * .55) for i in range(int(a / .55))]
             caption(layer, "PLOMB : 1 - ONDE : 0", .25, t, y=22, accent=COLD); cam = (1.02 + .12 * ease(t / a), 78, 180); fxd['tension'] = .25
@@ -1387,6 +1388,7 @@ META = {
     "file": "DrPixel-EP032-SCP-966.mp4",
     "voice": "Charon",
     "tts_model": "gemini-3.1-flash-tts-preview",
+    "rev": 2,
     "tiktok_title": "Dr Pixel et le voleur de sommeil, SCP-966",
     "caption": ("Ta chambre a l'air vide... sauf en infrarouge. Il ne t'attaque pas, il t'empêche de dormir, pour toujours 👁️🌙 "
                 "Tu dors bien, toi, en ce moment ? "
