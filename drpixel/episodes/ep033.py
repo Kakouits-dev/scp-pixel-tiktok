@@ -128,6 +128,9 @@ SUJET = (0.0, 1.55, .15, 172, 90, 150)
 PRES = (0.0, 2.0, 1.45, 210, 90, 176)
 BASSE = (.35, .45, .75, 150, 76, 262)
 HAUTE = (.0, 3.7, .2, 150, 90, 46)
+MUR = (-1.1, 2.0, .6, 125, 150, 160)
+PLAFOND = (0.0, .35, .45, 135, 90, 285)
+PLANCHER = (0.0, 3.6, .2, 140, 90, 20)
 
 
 def proj(c, x, y, z):
@@ -971,6 +974,13 @@ class E3:
         layer = new(W, H)
         a, m, p, s, e = minutage(("aux murs", -.75, 3.0), ("aux murs", -.05, 3.7), ("au plafond", -.05, 4.6), ("au sol", -.05, 5.6), ("jamais une ombre", -.1, 7.2), mini=.6)
         f = max(e + 1.5, quand("ne doit", -.1, 8.7))
+        # rev 2 : la voix nomme les murs, le plafond et le sol avant que les lampes claquent : trois plans de coupe sur ces mots
+        for q, z, c, vers in ((3.82, 4.62, MUR, (70, 160)), (4.62, 5.50, PLAFOND, (90, 120)), (5.50, a, PLANCHER, (90, 200))):
+            if q <= t < z:
+                u = (t - q) / max(.3, z - q)
+                im = vue_cage(c, t, balance=math.sin(t * 1.5) * 1.5)
+                poussieres(im, t, 90, 22)
+                return im, (1.02 + .16 * ease(u), *vers), layer, {'vignette': .4, 'choc': .45 * math.exp(-(t - q) * 9), 'grade': 'froid'}
         if t < a:                                                     # la cage, vue d'en bas, pendue à ses câbles
             h = max(1.3, quand("au milieu", -.05, 1.8))
             c = (.30, .45, .75, 150, 78, 262)
@@ -1378,6 +1388,7 @@ SOUND = {
 META = {
     "title": "Dr Pixel - Épisode 33 : Compte les ombres (SCP-017)",
     "file": "DrPixel-EP033-SCP-017.mp4",
+    "rev": 2, "reprise": "dp-033",                       # image de la scène 3 refaite, même bande-son
     "voice": "Charon",
     "tiktok_title": "Ne laisse jamais ton ombre toucher SCP-017",
     "caption": ("Si ton ombre la touche, tu disparais. Le docteur Pixel devait juste changer une ampoule... 💡 "
