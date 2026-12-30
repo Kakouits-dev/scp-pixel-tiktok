@@ -1308,7 +1308,7 @@ class E4:
 
     def frame(self, t):
         layer = new(W, H); fxd = {'vignette': .45, 'tension': .15}; cam = None
-        a, b, c, d, e, f = minutage(("sous peine", -.12, 2.3), ("il refuse", -.12, 3.8), ("le docteur", -.12, 4.8), ("se fige", -.10, 6.6), ("c'est dans nos", -.05, 7.6), ("la peur des serpents", -.35, 10.0), mini=.95)
+        a, b, c, d, e, f = minutage(("l'ordre", -.12, 1.9), ("il refuse", -.12, 3.8), ("le docteur", -.12, 4.8), ("se fige", -.10, 6.6), ("c'est dans nos", -.05, 7.6), ("la peur des serpents", -.35, 10.0), mini=.95)
 
         def det(x, **kw):
             def g(im):
@@ -1364,7 +1364,7 @@ class E5:
 
     def frame(self, t):
         layer = new(W, H); fxd = {'vignette': .5, 'tension': .15}; cam = None
-        a, b, c1, c2, c3, m, g = minutage(("une seule sortie", -.12, 2.4), ("et dedans", -.12, 4.2), ("un jour", -.12, 5.8), ("deux", -.10, 6.6), ("cinq", -.10, 7.3), ("mort de soif", -.05, 8.1), ("a quatre metres", -.10, 9.3), mini=.75)
+        a, b, c1, c2, c3, m, g = minutage(("une seule sortie", -.12, 2.4), ("et dedans", -.12, 4.2), ("un jour", -.12, 5.8), ("deux", -.10, 6.6), ("cinq", -.10, 7.3), ("la soif", -.05, 8.1), ("a quatre metres", -.10, 9.3), mini=.75)
         pas_ = lambda v, d0: lerp(120, 190, ((t - d0) * v) % 1.4)
         if t < a:                                                     # une réserve, un homme, une lampe
             im = coupe(t, 0, la=1, sas=0, eau=1, passant=lerp(122, 186, t / 2.4))
@@ -1417,7 +1417,7 @@ class E6:
 
     def frame(self, t):
         layer = new(W, H); fxd = {'vignette': .5, 'tension': .2}; cam = None
-        a, b, c, d, e, f = minutage(("y rapporte", -.12, 2.3), ("des scalpels", -.10, 4.1), ("un generateur", -.10, 5.1), ("deux cadavres", -.10, 6.2), ("pour en faire", -.12, 7.3), ("personne ne sait", -.10, 8.7), mini=.85)
+        a, b, c, d, e, f = minutage(("y rapporte", -.12, 2.3), ("du materiel", -.10, 4.1), ("un generateur", -.10, 5.1), ("deux corps", -.10, 6.2), ("pour en faire", -.12, 7.3), ("personne ne sait", -.10, 8.7), mini=.85)
         if t < a:                                                     # le docteur devant la réserve
             x = min(lerp(-36, 12, t / 1.7), 12)
             im = reserve(t, [doc_en(x, 292, phase=(x / 26) % 1 if t < 1.7 else None, prop='bag', rim=(VIOLET, 'droite'), blink=auto_blink(t, 2))], double=0)
@@ -1519,7 +1519,7 @@ SOUND = {
     "surface": ["tile", "tile", "tile", "stone", "tile", "stone", "wood"],
     "ambience": ["hum", "wind", "hum", "hum", "none", "hum", "wind"],
     "music": [(0, 0.0, "dark"), (0, ("ce soir", -.1, 4.5), "curious"), (1, ("personne n'en", -.1, 5.3), "dark"), (2, 0.0, "box"), (2, ("dans le placard", -.1, 2.8), "silence"), (2, ("il le sait", 0, 5.7), "dark"), (2, ("depuis", 0, 8.2), "curious"),
-              (3, 0.0, "dark"), (3, ("se fige", -.05, 6.6), "silence"), (3, ("c'est dans nos", 0, 7.6), "dark"), (4, 0.0, "curious"), (4, ("et dedans", .3, 4.6), "dark"), (4, ("mort de soif", .15, 8.3), "silence"), (4, ("a quatre metres", .2, 9.6), "dark"),
+              (3, 0.0, "dark"), (3, ("se fige", -.05, 6.6), "silence"), (3, ("c'est dans nos", 0, 7.6), "dark"), (4, 0.0, "curious"), (4, ("et dedans", .3, 4.6), "dark"), (4, ("la soif", .15, 8.3), "silence"), (4, ("a quatre metres", .2, 9.6), "dark"),
               (5, 0.0, "dark"), (6, 0.0, "box"), (6, ("ca siffle encore", -.45, 5.0), "silence"), (6, ("si ca respire", -.1, 6.6), "dark"), (6, ("une deuxieme sortie", 2.6, 13.6), "cut")],
     "root": 4,
     # trois coups frappés à une porte, toujours sur la même note, et de l'autre côté une réponse qui sonne à côté (la bémol, mi bémol)
@@ -1532,7 +1532,7 @@ META = {
     "title": "Dr Pixel - Épisode 35 : Derrière la porte (SCP-303)",
     "file": "DrPixel-EP035-SCP-303.mp4",
     "voice": "Charon",
-    "rev": 2,
+    "rev": 3,
     "tiktok_title": "N'ouvre pas cette porte ! Dr Pixel et SCP-303",
     "caption": ("Si ça respire derrière la porte, n'ouvre pas. Personne n'y arrive, de toute façon 🚪🦷 "
                 "Et toi, ta chambre a combien de sorties ? "
@@ -1546,8 +1546,8 @@ NARRATION = [
     {"text": "SCP-303 apparaît derrière les portes fermées. Personne n'en a vu plus de dix pour cent. Pourtant, tous la décrivent. Pas de visage, une bouche immense.",
      "say": "S.C.P. trois zéro trois apparaît derrière les portes fermées. Personne n'en a vu plus de dix pour cent. Pourtant, tous la décrivent. Pas de visage, une bouche immense."},
     {"text": "Un agent veut du lait en poudre. Dans le placard, ça siffle. Il n'ouvre pas. Il le sait, elle est là, recroquevillée. Depuis, il manque un pot de lait."},
-    {"text": "Un homme doit ouvrir, sous peine de mort. Il refuse. Le docteur essaie, sa main se fige. C'est dans nos gènes, comme la peur des serpents."},
-    {"text": "Un chercheur dans une réserve. Une seule sortie, un sas, et dedans, la chose. Un jour, deux, cinq. Mort de soif, à quatre mètres du couloir."},
-    {"text": "Elle garde une réserve et y rapporte ses vols. Des scalpels, un générateur, deux cadavres. Pour en faire quoi ? Personne ne sait."},
+    {"text": "Un homme reçoit l'ordre d'ouvrir. Il refuse. Le docteur essaie, sa main se fige. C'est dans nos gènes, comme la peur des serpents."},
+    {"text": "Un chercheur dans une réserve. Une seule sortie, un sas, et dedans, la chose. Un jour, deux, cinq. La soif l'a emporté, à quatre mètres du couloir."},
+    {"text": "Elle garde une réserve et y rapporte ses vols. Du matériel de chirurgie, un générateur, deux corps. Pour en faire quoi ? Personne ne sait."},
     {"text": "Le docteur rentre, ça siffle. C'est la bouilloire. Il la coupe. Ça siffle encore. Si ça respire derrière ta porte, n'ouvre pas. Abonne-toi, et garde une deuxième sortie."},
 ]
