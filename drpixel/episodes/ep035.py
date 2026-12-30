@@ -1360,7 +1360,7 @@ class E4:
 
 
 class E5:
-    dur, apres = 11.0, 1.2
+    dur, apres = 11.0, .7
 
     def frame(self, t):
         layer = new(W, H); fxd = {'vignette': .5, 'tension': .15}; cam = None
@@ -1413,11 +1413,11 @@ class E5:
 
 
 class E6:
-    dur, apres = 11.6, 1.4
+    dur, apres = 11.0, .9
 
     def frame(self, t):
         layer = new(W, H); fxd = {'vignette': .5, 'tension': .2}; cam = None
-        a, b, c, d, e, f = minutage(("elle y rapporte", -.12, 2.3), ("des scalpels", -.10, 4.1), ("un generateur", -.10, 5.1), ("deux cadavres", -.10, 6.2), ("pour en faire", -.12, 7.3), ("personne ne sait", -.10, 8.7), mini=.85)
+        a, b, c, d, e, f = minutage(("y rapporte", -.12, 2.3), ("des scalpels", -.10, 4.1), ("un generateur", -.10, 5.1), ("deux cadavres", -.10, 6.2), ("pour en faire", -.12, 7.3), ("personne ne sait", -.10, 8.7), mini=.85)
         if t < a:                                                     # le docteur devant la réserve
             x = min(lerp(-36, 12, t / 1.7), 12)
             im = reserve(t, [doc_en(x, 292, phase=(x / 26) % 1 if t < 1.7 else None, prop='bag', rim=(VIOLET, 'droite'), blink=auto_blink(t, 2))], double=0)
@@ -1532,6 +1532,7 @@ META = {
     "title": "Dr Pixel - Épisode 35 : Derrière la porte (SCP-303)",
     "file": "DrPixel-EP035-SCP-303.mp4",
     "voice": "Charon",
+    "rev": 2,
     "tiktok_title": "N'ouvre pas cette porte ! Dr Pixel et SCP-303",
     "caption": ("Si ça respire derrière la porte, n'ouvre pas. Personne n'y arrive, de toute façon 🚪🦷 "
                 "Et toi, ta chambre a combien de sorties ? "
@@ -1542,11 +1543,11 @@ META = {
 # Une entrée par scène. Pas de « … », « — » ni « : » dans le texte lu.
 NARRATION = [
     {"text": "Derrière cette porte, quelqu'un respire. N'ouvre pas. Ce soir, le docteur Pixel lui rend visite."},
-    {"text": "SCP-303 apparaît derrière les portes fermées. Personne n'en a vu plus de dix pour cent. Pourtant, tous la décrivent. Pas de visage. Une bouche immense.",
-     "say": "S.C.P. trois zéro trois apparaît derrière les portes fermées. Personne n'en a vu plus de dix pour cent. Pourtant, tous la décrivent. Pas de visage. Une bouche immense."},
+    {"text": "SCP-303 apparaît derrière les portes fermées. Personne n'en a vu plus de dix pour cent. Pourtant, tous la décrivent. Pas de visage, une bouche immense.",
+     "say": "S.C.P. trois zéro trois apparaît derrière les portes fermées. Personne n'en a vu plus de dix pour cent. Pourtant, tous la décrivent. Pas de visage, une bouche immense."},
     {"text": "Un agent veut du lait en poudre. Dans le placard, ça siffle. Il n'ouvre pas. Il le sait, elle est là, recroquevillée. Depuis, il manque un pot de lait."},
-    {"text": "Un homme doit ouvrir, sous peine de mort. Il refuse. Le docteur essaie. Sa main se fige. C'est dans nos gènes, comme la peur des serpents."},
-    {"text": "Un chercheur, dans une réserve. Une seule sortie, un sas. Et dedans, la chose. Un jour. Deux. Cinq. Mort de soif, à quatre mètres du couloir."},
-    {"text": "Elle garde une réserve. Elle y rapporte ce qu'elle vole. Des scalpels. Un générateur. Deux cadavres. Pour en faire quoi ? Personne ne sait."},
-    {"text": "Le docteur rentre au bureau. Ça siffle. C'est la bouilloire. Il la coupe. Ça siffle encore. Si ça respire derrière ta porte, n'ouvre pas. Abonne-toi, et garde une deuxième sortie."},
+    {"text": "Un homme doit ouvrir, sous peine de mort. Il refuse. Le docteur essaie, sa main se fige. C'est dans nos gènes, comme la peur des serpents."},
+    {"text": "Un chercheur dans une réserve. Une seule sortie, un sas, et dedans, la chose. Un jour, deux, cinq. Mort de soif, à quatre mètres du couloir."},
+    {"text": "Elle garde une réserve et y rapporte ses vols. Des scalpels, un générateur, deux cadavres. Pour en faire quoi ? Personne ne sait."},
+    {"text": "Le docteur rentre, ça siffle. C'est la bouilloire. Il la coupe. Ça siffle encore. Si ça respire derrière ta porte, n'ouvre pas. Abonne-toi, et garde une deuxième sortie."},
 ]
